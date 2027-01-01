@@ -31,13 +31,21 @@ To erase **only the disposable local development installation**, run `docker com
 
 ![Drawing and manual](docs/references.png)
 
+![Verification on reordered drawings](docs/verification.png)
+
 ## Configuration and operations
 
-Build the root Dockerfile, provide PostgreSQL through `DATABASE_URL`, and terminate HTTPS at the reverse proxy. The container honors `PORT` (default 8000). Keep `REVIEW_DEV` unset. For an independent installation, set a random `ADMIN_PASSWORD` of at least 16 characters for the first boot, remove it once initialized and change it under the admin profile. There is no open registration. The initial manager provisions other accounts. PM membership on an existing project is distinct from instance account creation.
+Build the root Dockerfile, provide PostgreSQL through `DATABASE_URL`, and terminate HTTPS at the reverse proxy. The container honors `PORT` (default 8000). Keep `REVIEW_DEV` unset. For an independent installation, set a random `ADMIN_PASSWORD` of at least 16 characters for the first boot, remove it once initialized and change it under the admin profile. The Ngoi deployment uses a detached signature to verify its random initial password on the first admin login to an empty database. The public verification key and signature cannot be used to sign in. Set ADMIN_PASSWORD for other installations and reject unrecognized Host headers at the proxy. There is no open registration. The initial manager provisions other accounts. PM membership on an existing project is distinct from instance account creation.
 
 Use `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and the absolute HTTPS `OIDC_CALLBACK` ending in `/oidc/callback` to enable OIDC. Pre-register each issuer subject through Project team. Use a private bucket with `S3_ENDPOINT`, `S3_BUCKET`, AWS credentials and region as required by the provider. Without that configuration, the same file interface uses private PostgreSQL chunks. Do not switch stores without migrating the objects. Back up database and bucket together and test restoration in isolation.
 
 Startup runs schema.sql and ordered migrations once under a PostgreSQL advisory lock. Run `python core.py` to migrate explicitly. A single container starts the web and worker processes together. For separate containers set `WEB_ONLY=1` on web and run `python worker.py` separately. The worker uses database leases, up to three attempts, a parser subprocess and local Tesseract. Check `/health` for database reachability and worker logs for extraction failures. An API health check alone does not establish worker health.
+
+### Optional site layers
+
+Set `MAP_LAYERS` to a JSON object on the server. Each layer has a short name, an operator-approved HTTPS raster tile URL and attribution. An example using a placeholder host is `{"Plans":{"url":"https://example.invalid/MapServer/tile/{z}/{y}/{x}","attribution":"Example"}}`. Use Web Mercator XYZ tile numbering. ArcGIS cached raster tiles are supported. Only names and attribution are exposed to the client. Each enabled layer receives tile coordinates via the server. Leave this unset for fully offline review.
+
+For a surveyed site plan, the PM selects an indexed sheet in Site map and enters a plan region and four control pairs. Coordinates are unrotated PDF user units followed by longitude and latitude. The server fits an affine transformation using the first three controls in Web Mercator, checks the withheld point against the PM's ground-distance threshold and records approval with the exact file and submission. Select the approved overlay to show the cropped thumbnail. It is a low-resolution visual cross-check only. No schematic is automatically mapped.
 
 ## Tests
 
@@ -65,6 +73,8 @@ npm run browser
 docker compose -p reviewdesk-dev restart web worker
 # Once /health returns 200
 npm run browser -- resume
+node tests/decision.mjs
+node tests/spatial.mjs
 ```
 
 For native serving use a third fresh database, set `DATABASE_URL` and `REVIEW_DEV=1`, run `python core.py`, then run `uvicorn main:app --port 8517` and `python worker.py` in separate terminals with the same environment.

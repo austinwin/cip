@@ -88,15 +88,53 @@ def export(c, p, u, s, template):
             (
                 row[0].row
                 for row in ws.iter_rows(min_row=11)
-                if any("legend" in str(cell.value).lower() for cell in row)
+                if any(
+                    str(cell.value).strip().lower().startswith("legend")
+                    for cell in row[:3]
+                )
             ),
             None,
         )
         need(
-            legend and legend >= 12 + len(items),
-            "Template needs a Legend row with room for the register and a blank row.",
-            422,
+            legend and legend >= 13, "Template needs a Legend row below the data.", 422
         )
+        extra = max(0, 12 + len(items) - legend)
+        if extra:
+            from openpyxl.worksheet.cell_range import CellRange
+
+            areas = [
+                CellRange(x.split("!")[-1]) for x in str(ws.print_area).split(",") if x
+            ]
+            merges = [copy(x) for x in ws.merged_cells.ranges if x.min_row >= legend]
+            for area in merges:
+                ws.unmerge_cells(str(area))
+            for row_num in sorted(
+                [n for n in ws.row_dimensions if n >= legend], reverse=True
+            ):
+                dimension = ws.row_dimensions[row_num]
+                del ws.row_dimensions[row_num]
+                dimension.index = row_num + extra
+                ws.row_dimensions[dimension.index] = dimension
+            ws.insert_rows(legend, extra)
+            for area in merges:
+                area.shift(row_shift=extra)
+                ws.merge_cells(str(area))
+            for area in areas:
+                if area.max_row >= legend:
+                    area.max_row += extra
+            if areas:
+                ws.print_area = [str(a) for a in areas]
+            for r in range(legend - 1, legend + extra - 1):
+                ws.row_dimensions[r].height = ws.row_dimensions[11].height
+                for j in range(2, 20):
+                    ws.cell(r, j)._style = copy(ws.cell(11, j)._style)
+            legend += extra
+        for dv in list(ws.data_validations.dataValidation):
+            if any(
+                a.min_col in (12, 15, 18) and a.max_col == a.min_col and a.max_row >= 11
+                for a in dv.ranges
+            ):
+                ws.data_validations.dataValidation.remove(dv)
         for r in range(11, legend):
             for j in range(2, 20):
                 ws.cell(r, j).value = None
@@ -208,7 +246,7 @@ def reconcile(c, p, u, s, buf, b, accepted, rid, revision):
     data = []
     for row in ws.iter_rows(min_row=11, min_col=2, max_col=19):
         v = [str(cell.value) if cell.value is not None else "" for cell in row]
-        if any("legend" in t.lower() for t in v[:2]):
+        if any(t.strip().lower().startswith("legend") for t in v[:2]):
             break
         if not any(v):
             continue

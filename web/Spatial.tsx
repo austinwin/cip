@@ -6,19 +6,31 @@ import { type Anchor } from "./types";
 export default function Spatial(props: any) {
   return props.view.kind === "map" ? <Site {...props} /> : <Model {...props} />;
 }
+import { Calibration, Overlay, Tiles } from "./Calibration";
 const sites = {
   "Demo intake": [0.003, 0.002],
   "Demo station": [0, 0],
   "Demo gate": [-0.004, -0.002],
 };
-function Site({ view, marks, mark, pick, internal }) {
+function Site({ base, view, marks, mark, pick, internal, data, pm, run, bad }) {
+  const [remote, setRemote] = useState<string[]>([]),
+    [overlay, show] = useState("");
+  const overlays = data.overlays
+    .map((r) => r.changes)
+    .filter((r) => r.submission_id === view.submission_id);
+  const record = overlays.find((r) => r.page_id === overlay);
+  const project = (y: number) =>
+    (180 / Math.PI) *
+    Math.asinh(Math.tan((Math.max(-85, Math.min(85, y)) * Math.PI) / 180));
+  const latitude = (v: number) =>
+    (180 / Math.PI) * Math.atan(Math.sinh((v * Math.PI) / 180));
   const [xy, move] = useState<number[]>(
       view.focus?.geometry.coordinates || [0, 0],
     ),
     [scale, zoom] = useState(20000),
     [target, set] = useState<number[]>(xy);
   const x = (p) => 400 + (p[0] - xy[0]) * scale,
-    y = (p) => 300 - (p[1] - xy[1]) * scale;
+    y = (p) => 300 - (project(p[1]) - project(xy[1])) * scale;
   useEffect(() => {
     if (view.focus) {
       move(view.focus.geometry.coordinates);
@@ -43,9 +55,36 @@ function Site({ view, marks, mark, pick, internal }) {
             <option key={k}>{k}</option>
           ))}
         </select>
-        <button onClick={() => zoom(scale * 2)}>+</button>
-        <button onClick={() => zoom(scale / 2)}>−</button>
+        <button onClick={() => zoom(Math.min(1280000, scale * 2))}>+</button>
+        <button onClick={() => zoom(Math.max(5, scale / 2))}>−</button>
       </div>
+      {Object.keys(data.layers).map((k) => (
+        <label key={k}>
+          <input
+            type="checkbox"
+            checked={remote.includes(k)}
+            onChange={(e) =>
+              setRemote(
+                e.target.checked
+                  ? [...remote, k]
+                  : remote.filter((r) => r !== k),
+              )
+            }
+          />
+          {k} · {data.layers[k]}
+        </label>
+      ))}
+      {pm && <Calibration {...{ base, view, data, run, bad }} />}
+      {overlays.length > 0 && (
+        <select value={overlay} onChange={(e) => show(e.target.value)}>
+          <option value="">No plan preview</option>
+          {overlays.map((r) => (
+            <option key={r.page_id} value={r.page_id}>
+              {r.note} · {r.fit.residual.toFixed(2)} m
+            </option>
+          ))}
+        </select>
+      )}
       <svg
         viewBox="0 0 800 600"
         style={{ background: "#e4ede6", width: "100%", flex: 1, minHeight: 0 }}
@@ -53,39 +92,56 @@ function Site({ view, marks, mark, pick, internal }) {
           const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
             e.currentTarget.getScreenCTM()!.inverse(),
           );
-          set([xy[0] + (p.x - 400) / scale, xy[1] - (p.y - 300) / scale]);
+          set([
+            xy[0] + (p.x - 400) / scale,
+            latitude(project(xy[1]) - (p.y - 300) / scale),
+          ]);
         }}
       >
-        <g
-          transform={
-            "translate(" +
-            x([0, 0]) +
-            " " +
-            y([0, 0]) +
-            ") scale(" +
-            scale / 20000 +
-            ")"
-          }
-        >
-          <path
-            d="M-390 -250Q-200 -124 -240 60T-10 410"
-            stroke="#97ceed"
-            strokeWidth="66"
-            fill="none"
+        {!remote.length && (
+          <g
+            transform={
+              "translate(" +
+              x([0, 0]) +
+              " " +
+              y([0, 0]) +
+              ") scale(" +
+              scale / 20000 +
+              ")"
+            }
+          >
+            <path
+              d="M-390 -250Q-200 -124 -240 60T-10 410"
+              stroke="#97ceed"
+              strokeWidth="66"
+              fill="none"
+            />
+            <path
+              d="M-380 240L-80 40 0 0 220 -240M-80 40L280 180"
+              fill="none"
+              stroke="white"
+              strokeWidth="18"
+            />
+            <rect x="10" y="15" width="90" height="64" fill="#b5c2c5" />
+          </g>
+        )}
+        {remote.map((name) => (
+          <Tiles
+            key={name}
+            {...{ base, name, scale, cx: xy[0], cy: project(xy[1]) }}
           />
-          <path
-            d="M-380 240L-80 40 0 0 220 -240M-80 40L280 180"
-            fill="none"
-            stroke="white"
-            strokeWidth="18"
-          />
-          <rect x="10" y="15" width="90" height="64" fill="#b5c2c5" />
-        </g>
-        {Object.entries(sites).map(([k, p]) => (
-          <text key={k} x={x(p) + 9} y={y(p) - 16} fontSize={18}>
-            {k}
-          </text>
         ))}
+        {record && (
+          <Overlay
+            {...{ record, base, scale, cx: xy[0], cy: project(xy[1]) }}
+          />
+        )}
+        {!remote.length &&
+          Object.entries(sites).map(([k, p]) => (
+            <text key={k} x={x(p) + 9} y={y(p) - 16} fontSize={18}>
+              {k}
+            </text>
+          ))}
         {marks.map((a, j) => (
           <g
             key={j}
@@ -119,7 +175,10 @@ function Site({ view, marks, mark, pick, internal }) {
           r={21}
         />
       </svg>
-      <small>Synthetic layer · WGS84 longitude, latitude</small>
+      <small>
+        {remote.length ? "Approved tiles" : "Synthetic layer"} · WGS84
+        longitude, latitude
+      </small>
       <div className="row">
         {target.map((n, j) => (
           <input

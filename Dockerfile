@@ -12,7 +12,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr curl && rm -rf /var/lib/apt/lists/* && useradd --create-home review
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY *.py schema.sql bootstrap.pub start.sh ./
+COPY *.py schema.sql start.sh ./
+COPY --chmod=0644 bootstrap.pub bootstrap.sig ./
 COPY migrations migrations
 COPY --from=client /src/dist dist
 USER review

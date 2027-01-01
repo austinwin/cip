@@ -20,6 +20,7 @@ from core import (
 )
 from issues import issue, require_text
 from fixtures import synthetic
+from maps import layers
 
 
 def invalid(request, exc):
@@ -177,6 +178,14 @@ def workspace(p: UUID, c=C, user=User):
             p,
             u,
         ),
+        layers={k: v.get("attribution", k) for k, v in layers.items()},
+        overlays=rows(
+            c,
+            "select distinct on (changes->>'page_id',changes->>'submission_id') changes from project_event where project_id=%s and action='calibrate' order by changes->>'page_id',changes->>'submission_id',recorded_at desc",
+            p,
+        )
+        if not eor
+        else [],
         history=rows(
             c,
             "select action,changes,recorded_at,display_name from project_event join app_user on actor_id=app_user.id where project_id=%s order by recorded_at desc",
@@ -563,6 +572,11 @@ def execute(c, p, u, role, a, d, rid, user):
                 p,
             )
         d["manifest"] = manifest
+    elif a == "calibrate":
+        from maps import approve
+
+        need(pm)
+        d["fit"] = approve(c, p, d)
     elif a == "index":
         need(internal)
         pg = one(
@@ -679,3 +693,42 @@ def exchange(
         c, p, u, submission_id, file.file, batch or None, keys, request_id, revision
     )
     return done(c, u, request_id, result) if keys else result
+
+
+@app.post("/api/p/{p}/calibration")
+def preview_calibration(p: UUID, d: dict, c=C, user=User):
+    from maps import calibrate
+
+    need(role_for(c, p, user["id"]) == "pm")
+    return calibrate(c, p, d)
+
+
+@app.get("/api/p/{p}/tiles/{name}/{z}/{x}/{y}")
+def map_tile(p: UUID, name: str, z: int, x: int, y: int, c=C, user=User):
+    import httpx
+
+    role_for(c, p, user["id"])
+    need(name in layers and 0 <= z <= 21 and 0 <= x < 2**z and 0 <= y < 2**z)
+    url = (
+        layers[name]["url"]
+        .replace("{z}", str(z))
+        .replace("{x}", str(x))
+        .replace("{y}", str(y))
+    )
+    need(url.startswith("https://"))
+    try:
+        with httpx.stream("GET", url, timeout=6, follow_redirects=False) as response:
+            mime = response.headers.get("content-type", "").split(";")[0]
+            need(
+                response.status_code == 200
+                and mime in ("image/jpeg", "image/png", "image/webp"),
+                "Unavailable tile",
+                502,
+            )
+            buf = bytearray()
+            for chunk in response.iter_bytes():
+                buf.extend(chunk)
+                need(len(buf) <= 4 * 1024 * 1024, "Tile too large", 502)
+            return Response(bytes(buf), media_type=mime)
+    except httpx.HTTPError:
+        need(False, "Unavailable tile", 502)

@@ -79,12 +79,39 @@ def config():
 
 
 @app.post("/api/login")
-def login(d: dict, c=C):
+def login(d: dict, request: Request, c=C):
     user = one(
         c,
         "select * from app_user where issuer='local' and subject_id=%s",
         str(d.get("name", "")).lower(),
     )
+    # Only the deployment owner holds the random initial password. There is
+    # no registration route. Self-hosted instances use ADMIN_PASSWORD.
+    if (
+        not user
+        and not dev
+        and request.url.hostname == "reviewdesk.ngoi.online"
+        and d.get("name") == "admin"
+        and not os.getenv("ADMIN_PASSWORD")
+    ):
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+        from cryptography.exceptions import InvalidSignature
+
+        try:
+            load_pem_public_key(Path("bootstrap.pub").read_bytes()).verify(
+                bytes.fromhex(Path("bootstrap.sig").read_text()),
+                d.get("password", "").encode(),
+            )
+        except InvalidSignature:
+            need(False, "Invalid sign-in", 401)
+        c.execute("select pg_advisory_xact_lock(498701)")
+        need(not one(c, "select 1 from app_user"), "Invalid sign-in", 401)
+        user = one(
+            c,
+            "insert into app_user values(%s,'local','admin','Project manager',%s,true) returning *",
+            new(),
+            ph.hash(d["password"]),
+        )
     try:
         need(
             user and ph.verify(user["password_hash"], d.get("password", "")),
@@ -141,28 +168,3 @@ async def callback(request: Request, c=C):
     )
     need(user)
     return session(c, user["id"], RedirectResponse("/"))
-
-
-@app.post("/api/initialize")
-def initialize(d: dict, c=C):
-    # The public key permits a one-time, signed provisioning request on a fresh installation.
-    from cryptography.hazmat.primitives.serialization import load_pem_public_key
-
-    c.execute("select pg_advisory_xact_lock(498701)")
-    need(
-        not dev
-        and not one(c, "select 1 from app_user")
-        and Path("bootstrap.pub").exists()
-        and len(d["password"]) >= 16
-    )
-    try:
-        load_pem_public_key(Path("bootstrap.pub").read_bytes()).verify(
-            bytes.fromhex(d["signature"]), d["password"].encode()
-        )
-    except Exception:
-        need(False)
-    c.execute(
-        "insert into app_user values(%s,'local','admin','Project manager',%s,true)",
-        (new(), ph.hash(d["password"])),
-    )
-    return {"created": True}

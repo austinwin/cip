@@ -123,7 +123,47 @@ def test_full_review(service):
         pm.get(root + "/file/" + f, headers={"Range": "bytes=99999999-"}).status_code
         == 416
     )
+    plan = dict(
+        submission_id=s,
+        page_id=pg(f, 1)["id"],
+        file_id=f,
+        region=[0, 0, 500, 400],
+        controls=[
+            [0, 0, 0, 0],
+            [100, 0, 0.001, 0],
+            [0, 100, 0, 0.001],
+            [100, 100, 0.001, 0.001],
+        ],
+        is_site_plan=True,
+        note="Synthetic calibration only",
+        tolerance=1,
+    )
+    assert pm.post(root + "/calibration", json=plan).json()["accepted"]
+    cmd(reviewer, "calibrate", 403, **plan)
+    cmd(pm, "calibrate", **plan)
+    assert state(reviewer)["overlays"] and not state(eor)["overlays"]
+    plan["controls"][3][3] = 0.5
+    cmd(pm, "calibrate", 422, **plan)
+    assert pm.get(root + "/tiles/unapproved/1/0/0").status_code == 403
     cmd(pm, "seal", submission_id=s)
+    cmd(pm, "approve", submission_id=s, note="Synthetic acceptance")
+    cmd(reviewer, "start", submission_id=s)
+    cmd(reviewer, "beat", submission_id=s)
+    cmd(reviewer, "pause", submission_id=s)
+    cmd(reviewer, "correction", submission_id=s, note="Review adjustment", seconds=90)
+    assert (
+        state(reviewer)["sessions"][0]["ended_at"]
+        and state(reviewer)["corrections"][0]["changes"]["seconds"] == 90
+    )
+    cmd(
+        reviewer,
+        "complete",
+        submission_id=s,
+        file_id=f,
+        page_id=pg(f, 1)["id"],
+        enabled=True,
+    )
+    assert state(reviewer)["completed"] and not state()["completed"]
     upload("Closed", synthetic("Report"), code=409)
     create = dict(body="Check UPS", submission_id=s, anchors=anchors, assigned_to=uid)
     cmd(viewer, "create", 403, **create)
@@ -265,3 +305,64 @@ def test_full_review(service):
     scanid = upload("Scan", buf.getvalue(), s2)
     assert run()
     assert pg(scanid, 1)["ocr"] and pm.get(root + "/search?q=CONTROL").json()
+
+
+def test_workbook_growth(service):
+    app, _, _ = service
+    pm = TestClient(app, headers={"X-Review": "1"})
+    assert (
+        pm.post(
+            "/api/login", json={"name": "pm", "password": "local-review"}
+        ).status_code
+        == 200
+    )
+
+    def cmd(**kwargs):
+        r = pm.post("/api/command", json={"request_id": str(uuid4()), **kwargs})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    p = cmd(action="project", title="Synthetic exchange")["project_id"]
+    root = "/api/p/" + p
+    sid = pm.get(root).json()["submissions"][0]["id"]
+    wb = openpyxl.Workbook()
+    sheet = wb.active
+    sheet["E3"] = "000012"
+    sheet["I11"].font = openpyxl.styles.Font(bold=True)
+    sheet.merge_cells("B36:S36")
+    sheet["B36"] = "Legend • Synthetic"
+    sheet.print_area = "A1:S38"
+    sheet.row_dimensions[36].height = 45
+    buf = BytesIO()
+    wb.save(buf)
+    for n in range(1, 41):
+        cmd(
+            project_id=p,
+            action="create",
+            submission_id=sid,
+            body="=1+2",
+            note="Project-wide",
+        )
+        if n not in [24, 40]:
+            continue
+        result = pm.post(
+            root + "/export",
+            data={"submission_id": sid},
+            files={"template": ("example.xlsx", buf.getvalue())},
+        )
+        assert result.status_code == 200, result.text
+        out = openpyxl.load_workbook(BytesIO(result.content)).active
+        last = n + 10
+        assert out["E3"].value == "000012" and out[f"I{last}"].data_type == "s"
+        assert out[f"I{last}"].font.bold
+        assert (
+            out[f"B{last + 2}"].value == "Legend • Synthetic"
+            and out.row_dimensions[last + 2].height == 45
+        )
+        assert f"B{last + 2}:S{last + 2}" in str(out.merged_cells)
+        assert f"$S${last + 4}" in str(out.print_area)
+        assert all(
+            any(f"{letter}{row}" in v for v in out.data_validations.dataValidation)
+            for row in [11, last]
+            for letter in "LOR"
+        )

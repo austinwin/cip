@@ -39,7 +39,11 @@ services:
     environment: *environment
     depends_on:
       web: {condition: service_healthy}
-    healthcheck: {disable: true}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from core import db; db().execute('SELECT 1')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
     mem_limit: 768m
 volumes:
   dbdata:

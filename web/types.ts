@@ -71,6 +71,8 @@ export type Workspace = {
   corrections: any[];
   sessions: any[];
   submissions: any[];
+  layers: Record<string, string>;
+  overlays: any[];
   history: any[];
 };
 export const uid = () => crypto.randomUUID();

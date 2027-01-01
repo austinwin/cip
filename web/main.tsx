@@ -762,6 +762,10 @@ function Desk({ pid, me, head, account, conf }) {
               {...{
                 base,
                 view: v,
+                data,
+                pm,
+                run,
+                bad,
                 marks,
                 mark,
                 internal,

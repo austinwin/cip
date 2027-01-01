@@ -712,3 +712,10 @@ section {
   top: 0;
   z-index: 1;
 }
+.calibration[open] {
+  overflow: auto;
+  max-height: 56%;
+}
+.calibration form {
+  padding: 10px 3px;
+}
