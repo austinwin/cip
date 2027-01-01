@@ -180,7 +180,8 @@ export default function Paper({
     return [capturePoint(e, r, v)];
   }
   function mark(a: Anchor & { number?: number }, i: number) {
-    if (!v || !a.geometry.points?.length) return;
+    if (!v || !a.geometry.points?.length || a.geometry.scope === "sheet")
+      return;
     const pts = a.geometry.points.map(([x, y]) =>
       v.convertToViewportPoint(x, y),
     );

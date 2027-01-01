@@ -50,7 +50,7 @@ C = Depends(conn)
 def account(request: Request, c=C):
     row = one(
         c,
-        "select id,display_name,manager,issuer from app_user join login on account=id where token=%s and expires>now()",
+        "select id,display_name,manager,issuer from app_user join login on account=id where token=%s and expires>now() and not disabled",
         digest(request.cookies.get("rd", "").encode()),
     )
     need(row, "Please sign in", 401)
@@ -82,7 +82,7 @@ def config():
 def login(d: dict, request: Request, c=C):
     user = one(
         c,
-        "select * from app_user where issuer='local' and subject_id=%s",
+        "select * from app_user where issuer='local' and subject_id=%s for update",
         str(d.get("name", "")).lower(),
     )
     # Only the deployment owner holds the random initial password. There is
@@ -114,7 +114,9 @@ def login(d: dict, request: Request, c=C):
         )
     try:
         need(
-            user and ph.verify(user["password_hash"], d.get("password", "")),
+            user
+            and not user["disabled"]
+            and ph.verify(user["password_hash"], d.get("password", "")),
             "Invalid sign-in",
             401,
         )
@@ -162,7 +164,7 @@ async def callback(request: Request, c=C):
     need(claim["iss"] == issuer)
     user = one(
         c,
-        "select id from app_user where issuer=%s and subject_id=%s",
+        "select id from app_user where issuer=%s and subject_id=%s and not disabled for update",
         issuer,
         claim["sub"],
     )

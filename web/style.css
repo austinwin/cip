@@ -983,38 +983,6 @@ td:first-child {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.event {
-  font-size: 13px;
-  margin-top: 15px;
-  position: relative;
-  border-left: 2px solid #dae6f9;
-  padding-left: 14px;
-  margin-left: 4px;
-  color: #526582;
-}
-.event:before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  left: -6px;
-  width: 8px;
-  height: 8px;
-  background: #7895c5;
-  border-radius: 50%;
-  border: 1px solid white;
-}
-.event b {
-  color: #1d304a;
-}
-.event small {
-  display: block;
-  margin: 4px 0;
-}
-.event p {
-  margin: 4px 0;
-  color: #263b59;
-  white-space: pre-line;
-}
 .composer {
   padding: 13px var(--gutter) 16px;
   border-top: 1px solid var(--line);
@@ -1574,6 +1542,11 @@ body {
   .dismiss {
     display: block;
   }
+}
+[data-pane="log"] {
+  container-type: inline-size;
+}
+@container (max-width:980px) {
   .logRows table,
   .logRows tbody {
     display: block;

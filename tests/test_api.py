@@ -491,3 +491,124 @@ def test_design_isolation(service):
         client = login(name)
         assert client.get(url).status_code == 403
         assert client.post(url, json=doc).status_code == 403
+
+
+def test_administration_and_discussion(service):
+    app, _, _ = service
+
+    def login(name, password="local-review", status=200):
+        client = TestClient(app, headers={"X-Review": "1"})
+        assert (
+            client.post(
+                "/api/login", json=dict(name=name, password=password)
+            ).status_code
+            == status
+        )
+        return client
+
+    def command(client, action, status=200, **data):
+        r = client.post(
+            "/api/command", json=dict(action=action, request_id=str(uuid4()), **data)
+        )
+        assert r.status_code == status, r.text[:400]
+        return r.json()
+
+    pm = login("pm")
+    viewer = login("viewer")
+    path = "/api/admin/users"
+    assert viewer.get(path).status_code == 403
+    assert viewer.post(path, json={}).status_code == 403
+    p = command(pm, "project", title="Discussion")["project_id"]
+    root = "/api/p/" + p
+
+    def state(client=pm):
+        return client.get(root).json()
+
+    s = state()["submissions"][0]["id"]
+    me = pm.get("/api/me").json()["id"]
+    assert (
+        pm.post(path, json=dict(id=me, display_name="Me", disabled=True)).status_code
+        == 403
+    )
+    password = "Discussions-2027"
+    entry = dict(
+        username="TeamUser", display_name="Team user", project_id=p, role="reviewer"
+    )
+
+    def save(status=200, **fields):
+        r = pm.post(path, json={**entry, **fields})
+        assert r.status_code == status, r.text
+        return r.json()
+
+    save(422, password="short")
+    save(403, role="owner", password=password)
+    target = save(password=password)["id"]
+    save(409, password=password)
+    entry.update(id=target, account_version=1, previous_role="reviewer")
+    team = login("teamuser", password)
+    assert state(team)["role"] == "reviewer"
+    assert "password" not in pm.get(path).text
+    command(pm, "member", project_id=p, role="eor", name="eor")
+    consultant = login("eor")
+    assigned = consultant.get("/api/me").json()["id"]
+
+    def create(body):
+        return command(
+            team,
+            "create",
+            project_id=p,
+            submission_id=s,
+            scope="review",
+            note="Entire review",
+            body=body,
+            assigned_to=assigned,
+        )["issue_id"]
+
+    first = create("Check the rev")
+    second = create("Confirm dates")
+
+    def event(i):
+        return next(e for e in state()["events"] if e["issue_id"] == i)
+
+    assert event(first)["changes"]["scope"] == "review"
+
+    def post(client, action, version, reply_to, status=200):
+        command(
+            client,
+            action,
+            status,
+            project_id=p,
+            issue_id=first,
+            note="Details",
+            version=version,
+            reply_to=reply_to,
+        )
+
+    post(team, "reply", 1, event(second)["id"], 403)
+    post(consultant, "reply", 1, event(first)["id"])
+    assert state(consultant)["events"][-1]["changes"]["reply_to"] == event(first)["id"]
+    post(pm, "note", 2, event(first)["id"])
+    private = state()["events"][-1]["id"]
+    post(consultant, "reply", 3, private, 403)
+    post(team, "reply", 3, private, 403)
+    post(team, "note", 3, private)
+    assert private not in consultant.get(root).text
+    assert consultant.get(root + "/activity").json()["threads"] == 2
+    save(role="viewer")
+    assert state(team)["role"] == "viewer"
+    post(team, "reply", 4, event(first)["id"], 403)
+    save(409, previous_role="viewer")
+    entry.update(previous_role="viewer", account_version=2, role="viewer")
+    save(disabled=True)
+    assert team.get("/api/me").status_code == 401
+    login("teamuser", password, 401)
+    save(account_version=3, password="Replacement-2027", role="")
+    login("teamuser", password, 401)
+    team = login("teamuser", "Replacement-2027")
+    assert team.get(root).status_code == 403
+    assert team.get(root + "/activity").status_code == 403
+    save(account_version=4, previous_role=None, role="pm", manager=True)
+    assert team.get("/api/me").status_code == 401
+    team = login("teamuser", "Replacement-2027")
+    assert team.get(path).status_code == 200
+    assert state(team)["role"] == "pm"

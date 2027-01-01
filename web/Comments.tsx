@@ -16,6 +16,9 @@ function byIssue<T extends { issue_id?: string }>(rows: T[]) {
 
 export function Comments({
   log,
+  add,
+  pageId,
+  submissionId,
   data,
   select,
   filter,
@@ -27,6 +30,9 @@ export function Comments({
   userName,
 }: {
   log: boolean;
+  add?: () => void;
+  pageId?: string;
+  submissionId: string;
   data: Workspace;
   select: string;
   filter: string;
@@ -39,6 +45,7 @@ export function Comments({
 }) {
   const [q, search] = useState(""),
     [discipline, limit] = useState(""),
+    [scope, scopeTo] = useState("all"),
     [mode, change] = useState("Review");
   if (!log) return null;
   const areas = Array.from(
@@ -59,10 +66,14 @@ export function Comments({
     const last = (action: string) =>
       events.findLast((e) => e.action === action);
     const sub = data.submissions.find((s) => s.id === i.origin_id);
-    const references = locations
-      .filter((a) => !a.prior_id)
-      .map((a) => a.label)
-      .join(", ");
+    const origin = events[0]?.changes;
+    const references =
+      locations
+        .filter((a) => !a.prior_id)
+        .map((a) => a.label)
+        .join(", ") ||
+      origin?.drawing?.title ||
+      (origin?.scope === "review" ? "Entire review" : "");
     const revised = locations
       .filter((a) => a.prior_id)
       .map((a) => a.label)
@@ -77,6 +88,7 @@ export function Comments({
       response?.changes.responder,
       response?.display_name,
       i.body,
+      ...events.map((e) => e.note),
       i.functional_area,
       references,
       revised,
@@ -89,6 +101,8 @@ export function Comments({
       .toLowerCase();
     return {
       i,
+      locations,
+      origin,
       source,
       author,
       sub,
@@ -102,7 +116,15 @@ export function Comments({
     };
   });
   const visible = records.filter(
-    ({ i, searchText }) =>
+    ({ i, searchText, locations, origin }) =>
+      (scope === "all" ||
+        (scope === "sheet" &&
+          !!pageId &&
+          locations.some(
+            (a) => a.page_id === pageId && a.submission_id === submissionId,
+          )) ||
+        (scope === "review" && origin?.scope === "review") ||
+        (scope === "design" && origin?.drawing)) &&
       (!discipline || i.functional_area === discipline) &&
       (filter === "all" ||
         filter === i.status ||
@@ -127,6 +149,12 @@ export function Comments({
           </p>
         </div>
         <span />
+        {add && (
+          <button className="primary addComment" onClick={add}>
+            <MessageSquareText size={16} />
+            New comment
+          </button>
+        )}
         {pm && (
           <button className="outline" onClick={excel}>
             <Sheet size={17} />
@@ -157,6 +185,18 @@ export function Comments({
               onChange={(e) => search(e.target.value)}
             />
           </div>
+          <select
+            aria-label="Comment scope"
+            value={scope}
+            onChange={(e) => scopeTo(e.target.value)}
+          >
+            <option value="all">All locations</option>
+            <option value="sheet" disabled={!pageId}>
+              Current sheet
+            </option>
+            <option value="review">Entire review</option>
+            {add && <option value="design">CAD drawings</option>}
+          </select>
           <select
             value={discipline}
             aria-label="Functional area"
@@ -315,6 +355,7 @@ export function Comments({
                   className="blue"
                   onClick={() => {
                     limit("");
+                    scopeTo("all");
                     queue("all");
                     search("");
                   }}

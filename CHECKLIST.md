@@ -16,6 +16,9 @@
 - [x] Chrome tested panel resizing, persistence, docking, focus and reset, desktop and phone drawing edits, terminal tracking after rotation, undo, redo, saving, reopening, and unsaved tab recovery.
 - [x] Project-scoped sheet API with conflict, invalid reference, malformed drawing, and authorization tests. Verified synthetic SVG, I/O CSV, DXF geometry and PDF output. DXF validation used an independent parser. Testing in specific third-party CAD packages remains open.
 
+- [x] Two Chrome accounts tested user creation, role changes, closing and reopening workspaces and drawings, split persistence and side swaps, whole-sheet, CAD and review comments, quoted replies, preview and automatic refresh.
+- [x] PostgreSQL tests cover account access checks, stale edits, session revocation, password reset, disabled sign-in, removal, admin promotion, cross-thread quote rejection and consultant privacy.
+
 ## Pilot limitations
 
 - The importer recognizes a Legend row or the combined Reviewer Functional Area and Action Codes footer. Historical imports preserve source fields without inferring drawing positions. A supplied workbook passed local preview and an in-memory template growth check. Print fidelity, branding, formulas and other workbook variants still need owner review.
@@ -23,4 +26,4 @@
 - The worker applies format and resource checks. It does not provide antivirus scanning or a network sandbox. Uploads are single multipart requests. Navigation waits for indexing to finish. Failed files cannot be replaced in place. OCR is English and sheet naming is heuristic. Large-file concurrency, memory ceilings, hostile documents and all browser rotation/DPR combinations need further qualification.
 - Comparison suggests a unique same-slot sheet label, otherwise asks for manual selection. Match confirmation is saved as a new linked location. No visual registration, automatic coordinate transfer, duplicate consolidation or separate rejection history. Unmatched is based on the latest submission. Search returns page excerpts without text hit rectangles.
 - Project-level operations use application checks and PostgreSQL constraints. Separate migration/runtime database grants, full database-side workflow transition enforcement, organizational OIDC acceptance, independent backup/restore drill, retention controls and operational load tests remain outstanding. Use synthetic content until those controls are approved. No email, AI or external document processing.
-- Model, map, session timing and sign-off screens need broader browser coverage. Workbook reconciliation and role enforcement were exercised at the API level. Session idle handling relies on client heartbeats with server-side elapsed time caps. No live collaboration push or persistent per-user bookmarks.
+- Model, map, session timing and sign-off screens need broader browser coverage. Workbook reconciliation and role enforcement were exercised at the API level. Session idle handling relies on client heartbeats with server-side elapsed time caps. Discussions use polling. Live push and persistent document bookmarks are outside this release.

@@ -1,5 +1,6 @@
-from core import need, new, one, rows, Jsonb, serialize
 from math import isfinite
+
+from core import Jsonb, need, new, one, rows, serialize
 
 
 def require_text(s):
@@ -38,6 +39,15 @@ def location(c, p, u, i, a, purpose):
         )
         need(row, "Page unavailable", 422)
         x, y, r, t = row["pdf_view"]
+        if g.get("scope") == "sheet":
+            # The complete CropBox identifies the page. It has no point marker.
+            g = dict(
+                scope="sheet",
+                space="pdf-user",
+                shape="box",
+                points=[[x, y], [r, y], [r, t], [x, t]],
+            )
+            label = ""
         pts = g["points"]
         need(
             g.get("space") == "pdf-user"
@@ -140,6 +150,34 @@ def issue(c, p, u, role, d, rid, number=None, *, source_row=None):
             "Add a location or explain project-wide scope",
             422,
         )
+        if action == "create" and d.get("scope"):
+            scope = d["scope"]
+            need(scope in ("review", "sheet", "design"), "Invalid comment scope", 422)
+            changes["scope"] = scope
+            if scope == "sheet":
+                need(
+                    len(d["anchors"]) == 1
+                    and d["anchors"][0]["submission_id"] == s
+                    and d["anchors"][0]["geometry"].get("scope") == "sheet"
+                    and d["anchors"][0].get("kind", "pdf") == "pdf",
+                    "Select a page",
+                    422,
+                )
+            else:
+                need(not d.get("anchors"), "Unexpected comment location", 422)
+            if scope == "design":
+                drawing = one(
+                    c,
+                    "select id,title,version from design_sheet where project_id=%s and id=%s for share",
+                    p,
+                    d["design_id"],
+                )
+                need(
+                    drawing and drawing["version"] == d["design_version"],
+                    "The drawing changed. Reopen it before commenting.",
+                    409,
+                )
+                changes["drawing"] = drawing
         assignee = d.get("assigned_to") or None
         if assignee:
             need(
@@ -202,6 +240,24 @@ def issue(c, p, u, role, d, rid, number=None, *, source_row=None):
             "mylar",
         ]:
             require_text(note)
+        if d.get("reply_to"):
+            target = one(
+                c,
+                "select visibility from review_event where project_id=%s and issue_id=%s and id=%s",
+                p,
+                i,
+                d["reply_to"],
+            )
+            need(
+                action in ("reply", "note")
+                and target
+                and (
+                    target["visibility"] == "shared"
+                    or (internal and (private or status == "draft"))
+                ),
+                "This message cannot be quoted here",
+            )
+            changes["reply_to"] = d["reply_to"]
         if action == "respond":
             need(
                 (role == "eor" or pm)

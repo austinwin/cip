@@ -9,14 +9,15 @@ import {
 } from "lucide-react";
 import "./layout.css";
 
-const compact = () => innerWidth <= 980;
 const clamp = (v: number, min: number, max: number) =>
   Math.max(min, Math.min(v, max));
-export function useLayout(key: string, cad = false) {
+export function useLayout(key: string, cad = false, dual = false) {
+  const compact = () => dual || innerWidth <= 980;
+  if (dual) key += ":split";
   const defaults = () => ({
     left: !compact(),
     right: !compact(),
-    register: !cad && innerHeight >= 795,
+    register: !dual && !cad && innerHeight >= 795,
     flip: false,
     top: false,
     width: 0,
@@ -40,6 +41,8 @@ export function useLayout(key: string, cad = false) {
   const before = useRef<typeof layout | null>(null);
   useEffect(() => {
     let small = compact();
+    before.current = null;
+    put(load());
     const adapt = () => {
       size([innerWidth, innerHeight]);
       if (small !== compact()) {
@@ -244,5 +247,6 @@ export function useLayout(key: string, cad = false) {
     style,
     menu,
     flip,
+    narrow,
   };
 }

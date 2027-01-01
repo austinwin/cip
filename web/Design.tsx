@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, type PointerEvent } from "react";
 import {
   MousePointer2,
+  MessageSquareText,
   Hand,
   Spline,
   Minus,
@@ -98,15 +99,25 @@ export default function Design({
   userId,
   project,
   active,
+  dual,
+  comment,
+  requested,
+  discussions,
+  showDrawing,
 }: {
   root: string;
   userId: string;
   project: string;
   active: boolean;
+  dual: boolean;
+  comment: (s: Sheet) => void;
+  discussions: Map<string, Set<string>>;
+  showDrawing: (s: Sheet) => void;
+  requested?: { id: string };
 }) {
   const endpoint = root + "/designs",
     key = endpoint + ":" + userId;
-  const layout = useLayout("design-layout:" + key, true);
+  const layout = useLayout("design-layout:" + key, true, dual);
   const { right, left, thread, tree } = layout;
   const [sheet, setSheet] = useState<Sheet>(blank);
   const [list, setList] = useState<Pick<Sheet, "title" | "id" | "version">[]>(
@@ -153,7 +164,7 @@ export default function Design({
     pick("");
     preview(undefined);
     drag.current = null;
-    if (innerWidth <= 980) {
+    if (layout.narrow) {
       tree(false);
       thread(false);
     }
@@ -295,6 +306,13 @@ export default function Design({
       busy(false);
     }
   }
+  const handled = useRef<typeof requested>(undefined);
+  useEffect(() => {
+    if (!requested || !ready || pending || requested === handled.current)
+      return;
+    handled.current = requested;
+    if (sheet.id !== requested.id) load(requested.id);
+  }, [requested, ready, pending]);
   function zoom(
     factor: number,
     at = { x: camera.x + camera.w / 2, y: camera.y + camera.h / 2 },
@@ -355,7 +373,7 @@ export default function Design({
   }
   function select(id: string) {
     pick(id);
-    if (id && innerWidth > 980 && !right) thread(true);
+    if (id && !layout.narrow && !right) thread(true);
   }
   function down(e: PointerEvent<SVGSVGElement>) {
     if (pending || e.button === 2) return;
@@ -690,6 +708,30 @@ export default function Design({
                   ? "Saved · v" + sheet.version
                   : "New sheet"}
             </small>
+            {sheet.version > 0 && (
+              <button
+                className="threadCount"
+                title="Drawing comments"
+                aria-label="Drawing comments"
+                onClick={() => showDrawing(sheet)}
+              >
+                <MessageSquareText size={15} />
+                {discussions.get(sheet.id)?.size || 0}
+              </button>
+            )}
+            <button
+              aria-label="Comment on drawing"
+              title={
+                dirty || !sheet.version
+                  ? "Save the drawing before commenting"
+                  : "Comment on drawing"
+              }
+              disabled={pending || dirty || !sheet.version}
+              onClick={() => comment(sheet)}
+            >
+              <Plus size={14} />
+              Comment
+            </button>
             <button
               title="New drawing"
               disabled={pending}

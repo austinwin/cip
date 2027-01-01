@@ -1,6 +1,6 @@
 # ReviewDesk
 
-Review combined drawing sets,  manuals and reports in a shared project register. Each marker cites its original submission, immutable file and physical page. The example project uses invented equipment, drawings and coordinates.
+Review combined drawing sets, manuals and reports in a shared project register. Each marker cites its original submission, immutable file and physical page. The example project uses invented equipment, drawings and coordinates.
 
 ![Drawing review](docs/workspace.png)
 
@@ -22,7 +22,35 @@ To erase **only the disposable local development installation**, run `docker com
 
 ## Arrange the workspace
 
+Close **Review**, **Design** or **Comments log** with its ×. Use **+** in the tab strip to reopen a workspace or choose **Reset tabs**. Closing Design keeps its unfinished edits in the current browser tab. Save before leaving the browser. Tabs, panel sizes and splits are remembered per project and user. Following an issue link opens Review directly.
+
+On screens at least 840 pixels wide, use **Split tabs** beside **+** to choose a second workspace. Click either side to direct shortcuts there. Drag the divider, use **Swap panes**, or choose **End split** to keep the focused side. Narrower windows show one workspace at a time. Use **Split** inside Review for two document views. Close either drawing with × and use **Split** again to bring it back. Closing the only drawing leaves **Reopen drawing** available.
+
+[Review and Design side by side](docs/split.png)
+
 Drag the divider beside a panel to resize it. Keyboard users can focus a divider and press the arrow keys. Double-click a divider or press Home to reset its size. Use **Layout** to reopen a panel, swap sides, put the issue register above the drawings, or focus on the canvas. **Reset layout** restores the default arrangement for the current screen size. Review and Design remember their own panel settings in this browser, separately for each user and project. On smaller screens the side panels open one at a time.
+
+## Accounts and roles
+
+Site administrators open **Manage users** via the shield beside their profile or through **Account**. Choose **Add user**, enter a display name and a local username with an initial password of at least 14 characters, or use an OIDC subject when configured. Choose a project you manage and a role. **No access** leaves that project unavailable. Edit a user to grant access to another project, change a role, disable or reactivate the account, or reset a local password. Use **Account** to change your own password.
+
+| Access | Capabilities |
+| --- | --- |
+| Site administrator | Manage accounts and create projects. Assign project access separately. |
+| Project manager | Manage the team and files, design, review, resolve and verify work. |
+| Reviewer | Design, create issues, assign work and discuss comments. |
+| Consultant | View released files and reply to assigned, issued comments. Use **Team** to release files. |
+| Viewer | Read the project and its internal discussions. |
+
+Changing administrator status, disabling an account or resetting a password revokes that user's sessions. Project role checks run on each request. Account changes and project access changes have separate audit records.
+
+## Conversations
+
+Use **Comment** in Review for a whole sheet or the entire review. On a saved Design sheet, choose **Comment** to discuss that drawing. Open the speech bubble on a sheet to see its threads. A CAD comment records the title and version when posted. Its link opens the current drawing. Use **New issue** for precise pins, rectangles or arrows. Each new comment enters the issue register and the Comments log, where you can search replies and filter by location.
+
+Select the reply arrow on a message to quote it. Click a quote to return to the original message. Use **Write** and **Preview** for plain text, then **Comment** or Ctrl/⌘ + Enter. **Private note** and replies to internal notes are internal. The active workspace checks for new activity every ten seconds while idle. When editing a reply, use **Load new activity** to review incoming changes before submitting.
+
+[Conversation and quoted replies](docs/discussion.png)
 
 ## Design
 
@@ -34,7 +62,7 @@ Project managers and reviewers can create separate editable sheets under **Desig
 - Choose **Wire** and click two terminal dots to connect components. Move or rotate one to check that its wire follows. Drag an endpoint to reconnect, or flip the elbow under Properties. A crossing alone creates no connection.
 - Draw lines, rectangles, circles and dimensions by dragging or choosing two points. Hold Shift to constrain a line or dimension to an axis. Hold Alt to bypass grid and terminal snapping. Pan with the hand tool or middle button. The mouse wheel zooms around the pointer.
 - Use **V** to select, **W** for wire, **L** for line, **R** to rotate, Delete to remove, and Esc to cancel. Arrow keys move by 10 mm, Shift with an arrow moves by 1 mm. Ctrl or Cmd with D duplicates, Z undoes, Shift+Z redoes and S saves.
-- **Save** writes the sheet to PostgreSQL. Saving checks the version and refuses a stale overwrite. Choose **Save a copy** to preserve conflicting edits. Unsaved edits are cached in this tab until sign-out or tab closure. The version number tracks the latest save. Keep copies of any milestones you want to retain.
+- **Save** writes the sheet to PostgreSQL. Saving checks the version and refuses a stale overwrite. Choose **Save a copy** to preserve conflicting edits. Unsaved edits are cached in this tab until sign-out or browser tab closure. The version number tracks the latest save. Keep copies of any milestones you want to retain.
 
 ![PLC signal map and I/O schedule](docs/controls.png)
 
@@ -104,6 +132,7 @@ node tests/decision.mjs
 node tests/excel.mjs
 node tests/design.mjs
 node tests/spatial.mjs
+node tests/collaboration.mjs
 ```
 
 For native serving use a third fresh database, set `DATABASE_URL` and `REVIEW_DEV=1`, run `python core.py`, then run `uvicorn main:app --port 8517` and `python worker.py` in separate terminals with the same environment.

@@ -6,6 +6,7 @@ from fastapi import Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+import admin
 import design
 from auth import C, User, app, issuer
 from core import (
@@ -24,6 +25,8 @@ from core import (
 from fixtures import synthetic
 from issues import issue, require_text
 from maps import layers
+
+app.include_router(admin.router)
 
 
 def invalid(request, exc):
@@ -86,6 +89,19 @@ def me(c=C, user=User):
     }
 
 
+@app.get("/api/p/{p}/activity")
+def activity(p: UUID, c=C, user=User):
+    role = role_for(c, p, user["id"])
+    return one(
+        c,
+        """select count(*) as threads,coalesce(sum(version),0) as changes
+       from issue where project_id=%s and (not %s or (assigned_to=%s and status<>'draft'))""",
+        p,
+        role == "eor",
+        user["id"],
+    ) | {"role": role}
+
+
 @app.get("/api/p/{p}")
 def workspace(p: UUID, c=C, user=User):
     u = user["id"]
@@ -129,7 +145,7 @@ def workspace(p: UUID, c=C, user=User):
     )
     events = rows(
         c,
-        """select e.*,a.display_name from review_event e join app_user a on a.id=actor_id where project_id=%s and issue_id=any(%s::uuid[]) and (not %s or visibility='shared') order by recorded_at""",
+        """select e.*,a.display_name from review_event e join app_user a on a.id=actor_id where project_id=%s and issue_id=any(%s::uuid[]) and (not %s or visibility='shared') order by recorded_at,event_version""",
         p,
         ii,
         eor,
@@ -145,13 +161,15 @@ def workspace(p: UUID, c=C, user=User):
                     "previous",
                     "role",
                     "intended_revision",
+                    "reply_to",
+                    "scope",
                     "meeting",
                     "closure",
                 ]
             }
     members = rows(
         c,
-        "select id,display_name,role from membership join app_user on id=user_id where project_id=%s and active and (not %s or user_id=%s) order by display_name",
+        "select id,display_name,role from membership join app_user on id=user_id where project_id=%s and active and not disabled and (not %s or user_id=%s) order by display_name",
         p,
         eor,
         u,
@@ -494,22 +512,12 @@ def execute(c, p, u, role, a, d, rid, user):
                 require_text(d["display_name"]),
                 ph.hash(d["password"]) if provider == "local" else None,
             )
-        need(who["id"] != u)
-        c.execute(
-            "insert into membership values(%s,%s,%s,true) on conflict(project_id,user_id) do update set active=true,role=excluded.role",
-            (p, who["id"], d["role"]),
-        )
-        audit(c, p, u, a, member=who["id"], role=d["role"])
+        admin.membership(c, p, u, who["id"], d["role"])
         return
     if a == "remove":
-        need(pm and str(u) != d["member"])
-        c.execute(
-            "update membership set active=false where project_id=%s and user_id=%s",
-            (p, d["member"]),
-        )
-        c.execute(
-            "delete from released where project_id=%s and user_id=%s", (p, d["member"])
-        )
+        need(pm)
+        admin.membership(c, p, u, UUID(d["member"]), None)
+        return
     elif a == "release":
         need(
             pm
