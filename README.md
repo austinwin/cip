@@ -1,0 +1,72 @@
+# ReviewDesk
+
+Review combined drawing sets, manuals and reports in a shared project register. Each marker cites its original submission, immutable file and physical page. The example project uses invented equipment, drawings and coordinates.
+
+![Drawing review](docs/workspace.png)
+
+## Local setup
+
+Use Docker Compose with about 2 GB available. Run these commands from the repository root.
+
+```sh
+docker compose -p reviewdesk-dev up -d --build
+docker compose -p reviewdesk-dev ps
+curl -f http://127.0.0.1:8000/health
+```
+
+Open [localhost](http://127.0.0.1:8000). Use **pm**, **reviewer**, **eor** or **viewer** with password **local-review** in this local installation only. The web port is loopback-only. The PostgreSQL and SeaweedFS containers have persistent named volumes. Never expose this configuration or reuse a development database for production.
+
+To erase **only the disposable local development installation**, run `docker compose -p reviewdesk-dev down -v` and repeat setup. Omit `-v` to retain all data.
+
+## Operator walkthrough
+
+1. As PM, choose **Load synthetic review** on the welcome screen or under the plus beside the project menu. Let the worker index 30 drawings, 679 manual pages and three report pages. Choose **Load issues 18 & 19**. In development this also assigns both items to the sample consultant and releases the example files. On a hosted installation add accounts under **Project team**, assign each issue and explicitly release each required file there.
+2. For your own test project use **Create project**, specify a stage and upload a combined PDF per slot using the upload button. Slot names must be unique within a submission. Uploads are limited to 200 MiB and PDFs to 5,000 pages. Processing and retry state appear beside the file. Use the pencil next to a selected page to correct the index. Sealing freezes the manifest. Open another submission for a replacement and carry forward only unchanged slots.
+3. Select E-4, zoom and press **P** to pin. Draw additional rectangles or arrows before saving. Use **/** for full text or label search and the arrow keys for pages. Open a search result alongside the drawing. Drag the divider to resize. Escape cancels the current tool, Ctrl/Cmd+Z removes the last unsaved location. The draft stays in the browser tab until saved, discarded or signed out.
+4. Choose a discipline and assignee, then save a draft or issue the comment. Use **Add** in the thread to attach more locations. The icon beside each location copies its precise link. Select a marker, register row or location to navigate. Refresh to review a version conflict before retrying. **Mark reviewed** is personal and independent of verification.
+5. Consultants only see their assigned issued work and released files. They can reply or respond A, C or D. A enters verification. C and D require a PM decision with a meeting date and reason. Resolution D closes by decision. Use private notes for internal discussion.
+6. Under the stage menu create 90% Rev 1 and select the synthetic reordered drawings option. Keep the Drawings carry box clear. After indexing, use **Compare revised sheet** on E-4. Inspect the proposed match on physical page 24, place the replacement pin and confirm. Repeat for other affected regions. Verification requires a confirmed new location and an explanation for outstanding references. Mylar recording and sealed-package approval are separate actions. The register retains IDs across arbitrary stages.
+7. Use **Excel exchange** to download one row per issued item. Keep the UUID in the filename. Preview returns against that batch on the same submission and apply only reviewed L–N responses. Leave batch blank to import B–S historical rows from row 11 as unlocated drafts. Imported text never creates accounts. Use **Project summary** for activity, time corrections and sign-off history. Start and pause the clock explicitly.
+8. **Site map** uses an offline synthetic layer with manually entered WGS84 positions. Upload self-contained GLB files, orbit, double-click a surface and add it to the draft. Object paths only identify objects within the exact uploaded model.
+
+![Drawing and manual](docs/references.png)
+
+## Configuration and operations
+
+Build the root Dockerfile, provide PostgreSQL through `DATABASE_URL`, and terminate HTTPS at the reverse proxy. The container honors `PORT` (default 8000). Keep `REVIEW_DEV` unset. For an independent installation, set a random `ADMIN_PASSWORD` of at least 16 characters for the first boot, remove it once initialized and change it under the admin profile. There is no open registration. The initial manager provisions other accounts. PM membership on an existing project is distinct from instance account creation.
+
+Use `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and the absolute HTTPS `OIDC_CALLBACK` ending in `/oidc/callback` to enable OIDC. Pre-register each issuer subject through Project team. Use a private bucket with `S3_ENDPOINT`, `S3_BUCKET`, AWS credentials and region as required by the provider. Without that configuration, the same file interface uses private PostgreSQL chunks. Do not switch stores without migrating the objects. Back up database and bucket together and test restoration in isolation.
+
+Startup runs schema.sql and ordered migrations once under a PostgreSQL advisory lock. Run `python core.py` to migrate explicitly. A single container starts the web and worker processes together. For separate containers set `WEB_ONLY=1` on web and run `python worker.py` separately. The worker uses database leases, up to three attempts, a parser subprocess and local Tesseract. Check `/health` for database reachability and worker logs for extraction failures. An API health check alone does not establish worker health.
+
+## Tests
+
+For native development use Node 24, Python 3.13+, PostgreSQL and Tesseract with English data. Run from the repository root with a disposable database.
+
+```sh
+npm ci
+npm test
+npm run build
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt pytest
+python check_schema.py --sqlite
+createdb review_schema
+TEST_DATABASE_URL=postgresql:///review_schema python check_schema.py
+createdb review_integration
+TEST_DATABASE_URL=postgresql:///review_integration python -m pytest -q tests
+```
+
+Run the browser suite in Chrome against a **fresh** development Compose instance. The test writes synthetic data, screenshots and a temporary link.
+
+```sh
+export TEST_SITE=http://127.0.0.1:8000
+npm run browser
+docker compose -p reviewdesk-dev restart web worker
+# Once /health returns 200
+npm run browser -- resume
+```
+
+For native serving use a third fresh database, set `DATABASE_URL` and `REVIEW_DEV=1`, run `python core.py`, then run `uvicorn main:app --port 8517` and `python worker.py` in separate terminals with the same environment.
+
+See [delivery checklist](CHECKLIST.md) for acceptance coverage and known gaps. The [brief](Codex-Build-Prompt.md) and [design](System-Design.md) describe the target. Identifying pilot details were removed from the design before publication.

@@ -1,0 +1,46 @@
+x-env: &environment
+  DATABASE_URL: postgresql://desk:review-local@db/desk
+  REVIEW_DEV: "1"
+  S3_BUCKET: review
+  S3_ENDPOINT: http://store:8333
+  AWS_ACCESS_KEY_ID: review-local
+  AWS_SECRET_ACCESS_KEY: local-storage-test
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: desk
+      POSTGRES_PASSWORD: review-local
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "desk"]
+      interval: 3s
+      retries: 20
+  store:
+    image: chrislusf/seaweedfs@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae
+    command: mini -dir=/data -admin.allowInsecureBind=false
+    environment:
+      S3_BUCKET: review
+      AWS_ACCESS_KEY_ID: review-local
+      AWS_SECRET_ACCESS_KEY: local-storage-test
+    volumes: [objects:/data]
+  web:
+    build: .
+    environment:
+      <<: *environment
+      WEB_ONLY: "1"
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      store: {condition: service_started}
+  worker:
+    build: .
+    command: python worker.py
+    environment: *environment
+    depends_on:
+      web: {condition: service_healthy}
+    healthcheck: {disable: true}
+    mem_limit: 768m
+volumes:
+  dbdata:
+  objects:
