@@ -1,16 +1,17 @@
 """Requires a disposable empty database. Never set TEST_DATABASE_URL to a shared DB."""
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from uuid import uuid4
-import os
-import pytest
-import psycopg
+
 import openpyxl
+import psycopg
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
-from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
 
 
 @pytest.fixture(scope="module")
@@ -21,9 +22,9 @@ def service():
             "Use an empty test database"
         )
     os.environ.update(REVIEW_DEV="1", DATABASE_URL=url)
+    from fixtures import synthetic
     from main import app
     from worker import run
-    from fixtures import synthetic
 
     return app, run, synthetic
 
@@ -402,3 +403,91 @@ def test_workbook_growth(service):
     assert source["Sheets"] == "M-032"
     assert source["Response"] == "Retain existing equipment"
     assert source["Verified"] == "Y"
+
+
+def test_design_isolation(service):
+    app, _, _ = service
+
+    def login(name):
+        client = TestClient(app, headers={"X-Review": "1"})
+        assert client.post(
+            "/api/login", json={"name": name, "password": "local-review"}
+        ).is_success
+        return client
+
+    pm = login("pm")
+
+    def project():
+        return pm.post(
+            "/api/command",
+            json={
+                "action": "project",
+                "request_id": str(uuid4()),
+                "title": "Drawing " + str(uuid4()),
+            },
+        ).json()["project_id"]
+
+    pid = project()
+    url = "/api/p/" + pid + "/designs"
+    for name in ("viewer", "reviewer", "eor"):
+        assert pm.post(
+            "/api/command",
+            json={
+                "action": "member",
+                "project_id": pid,
+                "request_id": str(uuid4()),
+                "name": name,
+                "role": name,
+            },
+        ).is_success
+    sheet = {
+        "id": str(uuid4()),
+        "title": "Motor",
+        "version": 0,
+        "entities": [
+            {
+                "id": "m",
+                "x": 100,
+                "y": 100,
+                "kind": "symbol",
+                "symbol": "motor",
+                "layer": "Power",
+            }
+        ],
+    }
+    assert pm.post(url, json=sheet).json() == {"version": 1}
+    assert pm.post(url, json=sheet).status_code == 409
+    doc = pm.get(url + "/" + sheet["id"]).json()
+    assert doc["entities"][0]["symbol"] == "motor"
+    assert pm.get("/api/p/" + project() + "/designs/" + sheet["id"]).status_code == 404
+    assert pm.post(url, json={**doc, "title": " "}).status_code == 422
+    assert (
+        pm.post(url, json={**doc, "entities": doc["entities"] * 2}).status_code == 422
+    )
+    assert (
+        pm.post(
+            url,
+            json={
+                **doc,
+                "entities": [
+                    {
+                        "id": "w",
+                        "kind": "wire",
+                        "layer": "Power",
+                        "x": 100,
+                        "y": 100,
+                        "x2": 120,
+                        "y2": 120,
+                        "a": {"id": "missing", "port": 0},
+                    }
+                ],
+            },
+        ).status_code
+        == 422
+    )
+    assert login("reviewer").post(url, json=doc).json() == {"version": 2}
+    assert pm.post(url, json=doc).status_code == 409
+    for name in ["viewer", "eor"]:
+        client = login(name)
+        assert client.get(url).status_code == 403
+        assert client.post(url, json=doc).status_code == 403

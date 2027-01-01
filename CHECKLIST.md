@@ -13,6 +13,9 @@
 
 - [x] Desktop review, filtered comments log, Excel export, return preview and selective historical import in Chrome. Confirmed mobile reference search and issue details at 390 px.
 
+- [x] Chrome tested panel resizing, persistence, docking, focus and reset, desktop and phone drawing edits, terminal tracking after rotation, undo, redo, saving, reopening, and unsaved tab recovery.
+- [x] Project-scoped sheet API with conflict, invalid reference, malformed drawing, and authorization tests. Verified synthetic SVG, I/O CSV, DXF geometry and PDF output. DXF validation used an independent parser. Testing in specific third-party CAD packages remains open.
+
 ## Pilot limitations
 
 - The importer recognizes a Legend row or the combined Reviewer Functional Area and Action Codes footer. Historical imports preserve source fields without inferring drawing positions. A supplied workbook passed local preview and an in-memory template growth check. Print fidelity, branding, formulas and other workbook variants still need owner review.

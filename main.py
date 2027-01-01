@@ -1,25 +1,28 @@
 import re
 from uuid import UUID
-from fastapi import Request, UploadFile, Form
-from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+
 import psycopg
-from auth import app, C, User, issuer
+from fastapi import Form, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+import design
+from auth import C, User, app, issuer
 from core import (
-    need,
-    one,
-    rows,
-    serialize,
     Jsonb,
-    new,
-    read,
-    upload,
-    ph,
     audit,
     dev,
+    need,
+    new,
+    one,
+    ph,
+    read,
+    rows,
+    serialize,
+    upload,
 )
-from issues import issue, require_text
 from fixtures import synthetic
+from issues import issue, require_text
 from maps import layers
 
 
@@ -638,6 +641,9 @@ def execute(c, p, u, role, a, d, rid, user):
 
 
 @app.get("/")
+@app.get("/projects/{p}")
+@app.get("/projects/{p}/design")
+@app.get("/projects/{p}/comments")
 @app.get("/projects/{p}/issues/{i}")
 def home(p: str = "", i: str = ""):
     return FileResponse("dist/index.html")
@@ -672,8 +678,9 @@ def exchange(
     c=C,
     user=User,
 ):
-    from exchange import reconcile
     import json
+
+    from exchange import reconcile
 
     u = user["id"]
     need(role_for(c, p, u) == "pm")
@@ -732,3 +739,18 @@ def map_tile(p: UUID, name: str, z: int, x: int, y: int, c=C, user=User):
             return Response(bytes(buf), media_type=mime)
     except httpx.HTTPError:
         need(False, "Unavailable tile", 502)
+
+
+@app.get("/api/p/{p}/designs")
+def designs(p: UUID, c=C, user=User):
+    return design.index(c, p, role_for(c, p, user["id"]))
+
+
+@app.get("/api/p/{p}/designs/{sheet}")
+def get_design(p: UUID, sheet: UUID, c=C, user=User):
+    return design.get(c, p, role_for(c, p, user["id"]), sheet)
+
+
+@app.post("/api/p/{p}/designs")
+def save_design(p: UUID, d: design.Sheet, c=C, user=User):
+    return design.save(c, p, user["id"], role_for(c, p, user["id"]), d)

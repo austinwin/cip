@@ -20,6 +20,28 @@ Open [localhost](http://127.0.0.1:8000). Use **pm**, **reviewer**, **eor** or **
 
 To erase **only the disposable local development installation**, run `docker compose -p reviewdesk-dev down -v` and repeat setup. Omit `-v` to retain all data.
 
+## Arrange the workspace
+
+Drag the divider beside a panel to resize it. Keyboard users can focus a divider and press the arrow keys. Double-click a divider or press Home to reset its size. Use **Layout** to reopen a panel, swap sides, put the issue register above the drawings, or focus on the canvas. **Reset layout** restores the default arrangement for the current screen size. Review and Design remember their own panel settings in this browser, separately for each user and project. On smaller screens the side panels open one at a time.
+
+## Design
+
+Project managers and reviewers can create separate editable sheets under **Design**. Try the fictional pump station or PLC control example under **Sheet tools**. A saved sheet belongs to the project. It does not modify or issue any submission.
+
+![Electrical drawing workspace](docs/design.png)
+
+- Pick a component in **Symbols** and click to place it. Select an object to change its label, position or layer under **Properties**. Use the millimeter fields for precise coordinates.
+- Choose **Wire** and click two terminal dots to connect components. Move or rotate one to check that its wire follows. Drag an endpoint to reconnect, or flip the elbow under Properties. A crossing alone creates no connection.
+- Draw lines, rectangles, circles and dimensions by dragging or choosing two points. Hold Shift to constrain a line or dimension to an axis. Hold Alt to bypass grid and terminal snapping. Pan with the hand tool or middle button. The mouse wheel zooms around the pointer.
+- Use **V** to select, **W** for wire, **L** for line, **R** to rotate, Delete to remove, and Esc to cancel. Arrow keys move by 10 mm, Shift with an arrow moves by 1 mm. Ctrl or Cmd with D duplicates, Z undoes, Shift+Z redoes and S saves.
+- **Save** writes the sheet to PostgreSQL. Saving checks the version and refuses a stale overwrite. Choose **Save a copy** to preserve conflicting edits. Unsaved edits are cached in this tab until sign-out or tab closure. The version number tracks the latest save. Keep copies of any milestones you want to retain.
+
+![PLC signal map and I/O schedule](docs/controls.png)
+
+The I/O schedule lists digital and analog input and output symbols and their directly linked devices. Select a row to edit the channel. Download the schedule as CSV. It includes hidden layers. The graphical exports include visible layers only.
+
+**SVG** retains vector artwork. **Print / PDF** uses the browser print dialog with the drawing fitted to a landscape page. **DXF** exports model geometry in millimeters with layers and text. Device outlines and dimension graphics are flattened to line segments. Native DWG editing, symbol standards certification, protection calculations, automatic circuit checks and PLC execution are outside this drafting tool. Review all designs with a qualified engineer before use.
+
 ## Operator walkthrough
 
 1. As PM, choose **Load synthetic review** on the welcome screen or under the plus beside the project menu. Let the worker index 30 drawings, 679 manual pages and three report pages. Choose **Load issues 18 & 19**. In development this also assigns both items to the sample consultant and releases the example files. On a hosted installation add accounts under **Project team**, assign each issue and explicitly release each required file there.
@@ -80,6 +102,7 @@ docker compose -p reviewdesk-dev restart web worker
 npm run browser -- resume
 node tests/decision.mjs
 node tests/excel.mjs
+node tests/design.mjs
 node tests/spatial.mjs
 ```
 

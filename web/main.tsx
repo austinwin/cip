@@ -84,6 +84,8 @@ import {
 } from "lucide-react";
 
 import "./style.css";
+import { useLayout } from "./Layout";
+const Design = lazy(() => import("./Design"));
 const Spatial = lazy(() => import("./Spatial"));
 const Exchange = lazy(() => import("./Exchange"));
 const logo = (
@@ -210,6 +212,13 @@ function App() {
     location.assign("/");
   }
   function signout() {
+    if (
+      Object.keys(sessionStorage).some(
+        (k) => k.includes("/designs:") || k.startsWith("draft-"),
+      ) &&
+      !confirm("Signing out will discard unsaved drafts in this tab. Continue?")
+    )
+      return;
     api("logout", {}).then(() => {
       sessionStorage.clear();
       location.assign("/");
@@ -415,13 +424,20 @@ function Desk({ pid, me, head, account, conf }) {
     [side, activate] = state(0),
     [split, divide] = state(false),
     [ratio, resize] = state(50);
-  const [log, showLog] = state(false);
-  const [tool, use] = state("pan"),
-    [left, tree] = state(innerWidth > 980),
-    [right, thread] = state(
-      innerWidth > 980 || !!location.pathname.split("/")[4],
+  const entry = location.pathname.split("/")[3];
+  const designEntry =
+    entry === "design" &&
+    ["pm", "reviewer"].includes(me.projects.find((x) => x.id === pid)?.role);
+  const [section, setSection] = state(
+      designEntry ? "cad" : entry === "comments" ? "log" : "review",
     ),
-    [register, table] = state(innerHeight >= 795),
+    [openedDesign, mountDesign] = state(designEntry);
+  const log = section === "log",
+    cad = section === "cad";
+  const showLog = (v: boolean) => setSection(v ? "log" : "review");
+  const layout = useLayout("review-layout:" + me.id + ":" + pid);
+  const { left, tree, right, thread, register, table } = layout;
+  const [tool, use] = state("pan"),
     [hidden, hide] = state(false),
     [dialog, show] = state(""),
     [open, expand] = state(""),
@@ -438,13 +454,7 @@ function Desk({ pid, me, head, account, conf }) {
   );
   const [saving, busy] = state(false);
   effect(() => {
-    const media = matchMedia("(max-width: 980px)");
-    const adapt = () => {
-      tree(!media.matches);
-      thread(!media.matches);
-    };
-    media.addEventListener("change", adapt);
-    return () => media.removeEventListener("change", adapt);
+    if (location.pathname.split("/")[4] || draft) thread(true);
   }, []);
   const backward = useRef<View[][]>([[], []]),
     forward = useRef<View[][]>([[], []]),
@@ -592,6 +602,7 @@ function Desk({ pid, me, head, account, conf }) {
   }
   effect(() => {
     const key = (e: KeyboardEvent) => {
+      if (cad) return;
       if (e.key === "Escape") {
         show("");
         use("pan");
@@ -1311,10 +1322,25 @@ function Desk({ pid, me, head, account, conf }) {
   const reviewed = data.completed.filter((x) => x.submission_id === sid).length;
   const nav = (
     <nav aria-label="Project sections">
-      <button aria-pressed={!log} onClick={() => showLog(false)}>
+      <button
+        aria-pressed={section === "review"}
+        onClick={() => showLog(false)}
+      >
         <PanelsTopLeft size={17} />
         Review
       </button>
+      {internal && (
+        <button
+          aria-pressed={cad}
+          onClick={() => {
+            mountDesign(true);
+            setSection("cad");
+          }}
+        >
+          <Compass size={17} />
+          Design
+        </button>
+      )}
       <button aria-pressed={log} onClick={() => showLog(true)}>
         <MessageSquareText size={17} />
         Comments log <small>{data.issues.length}</small>
@@ -1375,12 +1401,26 @@ function Desk({ pid, me, head, account, conf }) {
         <b className="divider" />
         {account}
       </header>
-      <div className="review" hidden={log}>
+      {internal && openedDesign && (
+        <div hidden={!cad}>
+          <Suspense
+            fallback={<div className="empty">Opening design workspace…</div>}
+          >
+            <Design
+              active={cad}
+              root={root}
+              userId={me.id}
+              project={me.projects.find((x) => x.id === pid)?.title}
+            />
+          </Suspense>
+        </div>
+      )}
+      <div className="review" hidden={log || cad}>
         <div className="toolbar row">
           <Icon
             title="Toggle files"
             active={left}
-            icon={PanelLeft}
+            icon={layout.flip ? PanelRight : PanelLeft}
             click={() => {
               if (innerWidth <= 980) thread(false);
               tree(!left);
@@ -1470,6 +1510,7 @@ function Desk({ pid, me, head, account, conf }) {
             }
           />
           <span />
+          {layout.menu}
           <small className="saved">
             {status === "Saved" && <CloudCheck size={16} />} {status}
           </small>
@@ -1500,7 +1541,7 @@ function Desk({ pid, me, head, account, conf }) {
           )}
           <Icon
             title="Toggle thread"
-            icon={PanelRight}
+            icon={layout.flip ? PanelLeft : PanelRight}
             active={right}
             click={() => {
               if (innerWidth <= 980) tree(false);
@@ -1508,7 +1549,7 @@ function Desk({ pid, me, head, account, conf }) {
             }}
           />
         </div>
-        <div className="work">
+        <div className={"work" + layout.classes} style={layout.style}>
           {left && (
             <aside className="files">
               <div className="row">
@@ -1720,6 +1761,7 @@ function Desk({ pid, me, head, account, conf }) {
               </button>
             </aside>
           )}
+          {left && layout.grip("width")}
           <main className="center">
             <div className="panes">
               {pane(views[0], 0)}
@@ -1727,6 +1769,31 @@ function Desk({ pid, me, head, account, conf }) {
                 <>
                   <div
                     className="handle"
+                    role="separator"
+                    aria-label="Resize drawing split"
+                    aria-orientation="vertical"
+                    aria-valuemin={20}
+                    aria-valuemax={80}
+                    aria-valuenow={Math.round(ratio)}
+                    tabIndex={0}
+                    onDoubleClick={() => resize(50)}
+                    onKeyDown={(e) => {
+                      if (["ArrowLeft", "ArrowRight", "Home"].includes(e.key)) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resize(
+                          e.key === "Home"
+                            ? 50
+                            : Math.max(
+                                20,
+                                Math.min(
+                                  80,
+                                  ratio + (e.key === "ArrowLeft" ? -2 : 2),
+                                ),
+                              ),
+                        );
+                      }
+                    }}
                     onPointerDown={(e) =>
                       e.currentTarget.setPointerCapture(e.pointerId)
                     }
@@ -1750,6 +1817,7 @@ function Desk({ pid, me, head, account, conf }) {
                 </>
               )}
             </div>
+            {register && layout.grip("height")}
             <div className="register">
               <div className="row">
                 <button onClick={() => table(!register)}>
@@ -1824,6 +1892,7 @@ function Desk({ pid, me, head, account, conf }) {
               )}
             </div>
           </main>
+          {right && layout.grip("detail")}
           {right && (
             <aside className="thread">
               <div className="row">

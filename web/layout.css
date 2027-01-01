@@ -1,0 +1,175 @@
+.grip {
+  position: relative;
+  flex: none;
+  background: #f4f7fc;
+  touch-action: none;
+  user-select: none;
+  z-index: 1;
+}
+.grip:is(.width, .detail) {
+  width: 6px;
+  cursor: col-resize;
+}
+.grip.height {
+  height: 6px;
+  cursor: row-resize;
+}
+.grip:after {
+  content: "";
+  position: absolute;
+  background: #b3c2d6;
+  inset: calc(50% - 17px) 2px;
+  border-radius: 5px;
+}
+.grip.height:after {
+  inset: 2px calc(50% - 17px);
+}
+.grip:is(:hover, :focus-visible, :active) {
+  background: #c7dcff;
+}
+.grip:is(:hover, :focus-visible, :active):after {
+  background: #205ada;
+}
+.work.above .register {
+  order: -2;
+}
+.work.above .grip.height {
+  order: -1;
+}
+.work .register .grid {
+  max-height: none;
+  height: var(--grid-size);
+}
+.work .dismiss {
+  display: block;
+}
+.work aside > .row:first-child {
+  gap: 6px;
+  padding-inline: 13px;
+}
+.work .dismiss button {
+  color: #647895;
+  padding: 5px;
+}
+.layoutMenu {
+  display: block;
+  flex: none;
+}
+.layoutMenu summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 6px;
+  padding: 8px;
+  color: #304567;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 7px;
+}
+.layoutMenu summary::-webkit-details-marker {
+  display: none;
+}
+.layoutMenu[open] summary,
+.layoutMenu summary:hover {
+  background: #ecf3ff;
+  color: #205ada;
+}
+.layoutMenu > div {
+  position: fixed;
+  top: calc(var(--head) + var(--tools) - 5px);
+  right: 16px;
+  width: 224px;
+  z-index: 10;
+  background: white;
+  border: 1px solid #dbe3ee;
+  border-radius: 12px;
+  box-shadow: 0 12px 36px #122b5324;
+  padding: 10px;
+}
+.layoutMenu strong {
+  display: block;
+  margin: 3px 8px 6px;
+}
+.layoutMenu hr {
+  margin: 6px;
+}
+.layoutMenu > div button,
+.layoutMenu > div label:has(input) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  justify-content: start;
+  padding: 9px;
+  font-size: 14px;
+  border-radius: 7px;
+  font-weight: 500;
+}
+.layoutMenu input {
+  margin: 0;
+}
+.layoutMenu label:hover {
+  background: #f4f8fd;
+}
+body .review .toolbar,
+body .cadbar {
+  z-index: 5;
+}
+@media (min-width: 981px) {
+  .work .files,
+  .work .library {
+    width: var(--left-size);
+  }
+  .work .thread,
+  .work .inspector {
+    width: var(--right-size);
+  }
+  .work.swapped {
+    flex-direction: row-reverse;
+  }
+}
+@media (max-width: 1320px) {
+  .layoutMenu summary span {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .grip:not(.height) {
+    display: none;
+  }
+}
+.work > .grip.detail {
+  padding: 0;
+}
+.work > .grip.height {
+  flex-shrink: 0;
+}
+nav button {
+  flex: none;
+}
+@media (max-width: 760px) {
+  header nav button {
+    padding-inline: 8px;
+  }
+  header nav {
+    scrollbar-width: none;
+    gap: 0;
+  }
+  header nav button small {
+    display: none;
+  }
+}
+@media (min-width: 1141px) and (max-width: 1260px) {
+  header nav button {
+    padding-inline: 6px;
+  }
+  header nav small {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  header nav button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
