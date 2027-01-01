@@ -17,6 +17,19 @@ headers = "Stage|No.|Reviewer|Area|Document|Sheets|Revised|Comment|Site|Responsi
 )
 
 
+def footer(row):
+    """Recognize both generic exports and the combined log's two-part key."""
+
+    def field(column):
+        cell = next((c for c in row if getattr(c, "column", 0) == column), None)
+        return " ".join(str(cell.value or "").upper().split()) if cell else ""
+
+    return any(field(col).startswith("LEGEND") for col in (1, 2, 3)) or (
+        field(2).startswith("REVIEWER FUNCTIONAL AREA")
+        and field(12).startswith("ACTION CODES")
+    )
+
+
 def safe_book(stream):
     try:
         with ZipFile(stream) as archive:
@@ -85,18 +98,13 @@ def export(c, p, u, s, template):
         )
     else:
         legend = next(
-            (
-                row[0].row
-                for row in ws.iter_rows(min_row=11)
-                if any(
-                    str(cell.value).strip().lower().startswith("legend")
-                    for cell in row[:3]
-                )
-            ),
+            (row[0].row for row in ws.iter_rows(min_row=11) if footer(row)),
             None,
         )
         need(
-            legend and legend >= 13, "Template needs a Legend row below the data.", 422
+            legend and legend >= 13,
+            "Choose a combined comments log or a template with a Legend row.",
+            422,
         )
         extra = max(0, 12 + len(items) - legend)
         if extra:
@@ -244,9 +252,9 @@ def reconcile(c, p, u, s, buf, b, accepted, rid, revision):
             )
         }
     data = []
-    for row in ws.iter_rows(min_row=11, min_col=2, max_col=19):
-        v = [str(cell.value) if cell.value is not None else "" for cell in row]
-        if any(t.strip().lower().startswith("legend") for t in v[:2]):
+    for row in ws.iter_rows(min_row=11, min_col=1, max_col=19):
+        v = [str(cell.value) if cell.value is not None else "" for cell in row[1:]]
+        if footer(row):
             break
         if not any(v):
             continue
@@ -282,7 +290,17 @@ def reconcile(c, p, u, s, buf, b, accepted, rid, revision):
             or not all(x.strip() for x in v[11:13])
         ):
             reason = "Check response, name and status"
-        preview.append(dict(key=key, reason=reason, comment=v[7], response=v[10:13]))
+        preview.append(
+            dict(
+                key=key,
+                reason=reason,
+                comment=v[7],
+                area=v[3],
+                reviewer=v[2],
+                sheet=v[5],
+                response=v[10:13],
+            )
+        )
         if not reason and key in accepted:
             d = (
                 dict(
@@ -300,10 +318,17 @@ def reconcile(c, p, u, s, buf, b, accepted, rid, revision):
                     submission_id=s,
                     body=v[7],
                     area=v[3],
-                    note="Imported · " + key + " · " + " / ".join(v[:7]),
+                    note="Imported from workbook · #" + key,
                 )
             )
-            result = issue(c, p, u, "pm", d, new())
+            source_row = (
+                None
+                if b
+                else {
+                    k: value for k, value in zip(headers, v) if value and k != "Comment"
+                }
+            )
+            result = issue(c, p, u, "pm", d, new(), source_row=source_row)
             applied.append(str(result["issue_id"]))
     for k in originals.keys() - counts.keys():
         preview.append(dict(key=k, reason="Missing row"))

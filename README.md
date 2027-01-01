@@ -4,6 +4,8 @@ Review combined drawing sets,  manuals and reports in a shared project register.
 
 ![Drawing review](docs/workspace.png)
 
+[Sign-in screen](docs/signin.png) · [Comments log](docs/comments.png)
+
 ## Local setup
 
 Use Docker Compose with about 2 GB available. Run these commands from the repository root.
@@ -26,8 +28,11 @@ To erase **only the disposable local development installation**, run `docker com
 4. Choose a discipline and assignee, then save a draft or issue the comment. Use **Add** in the thread to attach more locations. The icon beside each location copies its precise link. Select a marker, register row or location to navigate. Refresh to review a version conflict before retrying. **Mark reviewed** is personal and independent of verification.
 5. Consultants only see their assigned issued work and released files. They can reply or respond A, C or D. A enters verification. C and D require a PM decision with a meeting date and reason. Resolution D closes by decision. Use private notes for internal discussion.
 6. Under the stage menu create 90% Rev 1 and select the synthetic reordered drawings option. Keep the Drawings carry box clear. After indexing, use **Compare revised sheet** on E-4. Inspect the proposed match on physical page 24, place the replacement pin and confirm. Repeat for other affected regions. Verification requires a confirmed new location and an explanation for outstanding references. Mylar recording and sealed-package approval are separate actions. The register retains IDs across arbitrary stages.
-7. Use **Excel exchange** to download one row per issued item. Keep the UUID in the filename. Preview returns against that batch on the same submission and apply only reviewed L–N responses. Leave batch blank to import B–S historical rows from row 11 as unlocated drafts. Imported text never creates accounts. Use **Project summary** for activity, time corrections and sign-off history. Start and pause the clock explicitly.
+7. Use **Excel exchange** to download one row per issued item. Keep the UUID in the filename. Preview returns against that batch on the same submission and apply only reviewed L–N responses. For older workbooks use **Import history**, preview the rows and select the comments to create as unlocated drafts. The first comment starts at B11 and each row extends through S. Original reviewers, references and responses stay in the internal history. They do not assign people or authorize decisions. Use **Project summary** for activity, time corrections and sign-off history. Start and pause the clock explicitly.
 8. **Site map** uses an offline synthetic layer with manually entered WGS84 positions. Upload self-contained GLB files, orbit, double-click a surface and add it to the draft. Object paths only identify objects within the exact uploaded model.
+9. Use **Comments log** to search across submissions. Enter an exact issue ID such as `#18`, a sheet reference or a name. Filter by area and status. Switch between **Review**, **Responses** and **Resolution** without losing the filters. Select a row to open the issue and its linked drawing.
+
+![Comments log](docs/comments.png)
 
 ![Drawing and manual](docs/references.png)
 
@@ -74,6 +79,7 @@ docker compose -p reviewdesk-dev restart web worker
 # Once /health returns 200
 npm run browser -- resume
 node tests/decision.mjs
+node tests/excel.mjs
 node tests/spatial.mjs
 ```
 

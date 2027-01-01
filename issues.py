@@ -108,7 +108,7 @@ def location(c, p, u, i, a, purpose):
     return aid
 
 
-def issue(c, p, u, role, d, rid, number=None):
+def issue(c, p, u, role, d, rid, number=None, *, source_row=None):
     action = d["action"]
     internal = role in ["pm", "reviewer"]
     pm = role == "pm"
@@ -117,6 +117,8 @@ def issue(c, p, u, role, d, rid, number=None):
     closure = None
     before = None
     changes = {"role": role}
+    if action == "historical" and source_row:
+        changes["source_row"] = source_row
     private = action in ["note", "draft", "edit"]
     if action in ["draft", "create", "historical"]:
         need(internal and (action != "historical" or pm))

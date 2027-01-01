@@ -64,6 +64,27 @@ try {
     assert.equal(await p.locator(".location").count(), 4);
     assert.equal(await paper.locator("g").count(), 2);
     await p.screenshot({ path: "docs/workspace.png" });
+    await click("Open comments log");
+    await p.locator(".ledger").waitFor();
+    await p.screenshot({ path: "docs/comments.png" });
+    await p.getByLabel("Search comments").fill("#18");
+    assert.equal(await p.locator(".logRows tbody tr").count(), 1);
+    await p.getByLabel("Status", { exact: true }).selectOption("closed");
+    assert.equal(await p.locator(".logRows tbody tr").count(), 0);
+    await click("Clear filters");
+    await click("Responses");
+    await p.getByRole("columnheader", { name: "Responder" }).waitFor();
+    await click("Resolution");
+    await p.getByRole("columnheader", { name: "Decision" }).waitFor();
+    await click("Open issue 18");
+    await paper.waitFor();
+    await settled();
+    await click("Excel exchange");
+    await click("Import history");
+    await p.getByText("Comments workbook").waitFor();
+    await click("Review returns");
+    assert.equal(await button("Preview rows").isDisabled(), true);
+    await click("Close");
     await p
       .locator(".location")
       .filter({ hasText: "3.02.F" })
@@ -101,7 +122,7 @@ try {
     await text("2 unsaved locations · P to pin").waitFor();
     await click("Undo markup");
     await text("1 unsaved locations · P to pin").waitFor();
-    await p.getByPlaceholder("Find sheet or text   /").fill("3.02.F");
+    await p.getByPlaceholder("Find sheet or text").fill("3.02.F");
     await p.locator(".hit").first().click();
     await p.locator(".pane").nth(1).locator("canvas").waitFor();
     await click("Arrow");

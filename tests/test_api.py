@@ -329,8 +329,10 @@ def test_workbook_growth(service):
     sheet = wb.active
     sheet["E3"] = "000012"
     sheet["I11"].font = openpyxl.styles.Font(bold=True)
-    sheet.merge_cells("B36:S36")
-    sheet["B36"] = "Legend • Synthetic"
+    sheet.merge_cells("B36:K36")
+    sheet.merge_cells("L36:S36")
+    sheet["B36"] = "REVIEWER FUNCTIONAL AREA"
+    sheet["L36"] = "ACTION CODES / RESOLVE CODES"
     sheet.print_area = "A1:S38"
     sheet.row_dimensions[36].height = 45
     buf = BytesIO()
@@ -356,13 +358,47 @@ def test_workbook_growth(service):
         assert out["E3"].value == "000012" and out[f"I{last}"].data_type == "s"
         assert out[f"I{last}"].font.bold
         assert (
-            out[f"B{last + 2}"].value == "Legend • Synthetic"
+            out[f"B{last + 2}"].value == "REVIEWER FUNCTIONAL AREA"
             and out.row_dimensions[last + 2].height == 45
         )
-        assert f"B{last + 2}:S{last + 2}" in str(out.merged_cells)
+        assert f"B{last + 2}:K{last + 2}" in str(out.merged_cells)
+        assert f"L{last + 2}:S{last + 2}" in str(out.merged_cells)
+        preview = pm.post(
+            root + "/exchange",
+            data={"submission_id": sid, "request_id": str(uuid4())},
+            files={"file": ("history.xlsx", result.content)},
+        )
+        assert preview.status_code == 200
+        entries = preview.json()["rows"]
+        assert len(entries) == n and all(not entry["reason"] for entry in entries)
         assert f"$S${last + 4}" in str(out.print_area)
         assert all(
             any(f"{letter}{row}" in v for v in out.data_validations.dataValidation)
             for row in [11, last]
             for letter in "LOR"
         )
+
+    # A historical response must stay visible as context without changing workflow.
+    out["D11"] = "Original reviewer"
+    out["G11"] = "M-032"
+    out["M11"] = "Retain existing equipment"
+    out["R11"] = "Y"
+    history = BytesIO()
+    out.parent.save(history)
+    accepted = pm.post(
+        root + "/exchange",
+        data={"submission_id": sid, "request_id": str(uuid4()), "accepted": '["1"]'},
+        files={"file": ("history.xlsx", history.getvalue())},
+    )
+    assert accepted.status_code == 200
+    (imported,) = accepted.json()["applied"]
+    state = pm.get(root).json()
+    issue = next(i for i in state["issues"] if i["id"] == imported)
+    assert issue["status"] == "draft" and not issue["assigned_to"]
+    event = next(e for e in state["events"] if e["issue_id"] == imported)
+    assert event["visibility"] == "internal"
+    source = event["changes"]["source_row"]
+    assert source["Reviewer"] == "Original reviewer"
+    assert source["Sheets"] == "M-032"
+    assert source["Response"] == "Retain existing equipment"
+    assert source["Verified"] == "Y"

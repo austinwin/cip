@@ -63,17 +63,55 @@ import {
   uid,
 } from "./types";
 import Paper from "./Paper";
+import Blueprint from "./Blueprint";
+import { Comments } from "./Comments";
+import {
+  Building2,
+  Users,
+  MapPin,
+  BookOpen,
+  ChartNoAxesColumn,
+  MessageSquareText,
+  PanelsTopLeft,
+  CloudCheck,
+  ArrowUpRight,
+  Send,
+  FolderClosed,
+  Compass,
+  ClipboardCheck,
+  FileSpreadsheet,
+  PanelLeftClose,
+} from "lucide-react";
+
 import "./style.css";
 const Spatial = lazy(() => import("./Spatial"));
 const Exchange = lazy(() => import("./Exchange"));
 const logo = (
   <b className="brand">
     <i>
-      <Layers size={21} />
+      <svg width="34" height="34" viewBox="0 0 34 34" fill="none">
+        <path fill="#1e54cc" d="M2 21l15 8 15-8v5l-15 8-15-8z" />
+        <path fill="#5386f9" d="M2 13l15 8 15-8v5l-15 8-15-8z" />
+        <path fill="#1d60ed" d="M2 9 17 1l15 8-15 8z" />
+        <path fill="#83affe" d="M17 1v16L2 9z" />
+      </svg>
     </i>
     ReviewDesk
   </b>
 );
+const roles = {
+  pm: "Project manager",
+  reviewer: "Reviewer",
+  viewer: "Viewer",
+  eor: "Consultant",
+};
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((s) => s[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 const timestamp = (s: string) =>
   new Date(s).toLocaleString([], {
     month: "short",
@@ -87,24 +125,45 @@ function Icon({
   click,
   active = false,
   disabled = false,
+  caption = "",
 }: any) {
   return (
     <button
       type="button"
-      className={active ? "icon on" : "icon"}
+      className={"icon" + (active ? " on" : "") + (caption ? " named" : "")}
       disabled={disabled}
       title={title}
       aria-label={title}
       onClick={click}
     >
-      <I size={17} />
+      <I size={18} />
+      {caption && <span>{caption}</span>}
     </button>
   );
 }
 function Dialog({ name, close, children }: any) {
+  const box = useRef<HTMLDialogElement>(null);
+  effect(() => {
+    const el = box.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
   return (
-    <div className="scrim">
-      <section className="modal">
+    <dialog
+      aria-label={name}
+      ref={box}
+      className="scrim"
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === box.current) close();
+      }}
+    >
+      <section
+        className={
+          "modal" + (name === "Excel exchange" ? " exchangeModal" : "")
+        }
+      >
         <div className="row">
           <h2>{name}</h2>
           <span />
@@ -112,7 +171,7 @@ function Dialog({ name, close, children }: any) {
         </div>
         {children}
       </section>
-    </div>
+    </dialog>
   );
 }
 function Form({ children, submit, className = "stack" }: any) {
@@ -132,21 +191,22 @@ function App() {
   const [me, user] = state<any>(),
     [conf, config] = state<any>({}),
     [err, error] = state(""),
-    [pid, project] = state(
-      location.pathname.split("/")[2] || localStorage.getItem("project") || "",
-    ),
+    [pid, project] = state(location.pathname.split("/")[2] || ""),
     [dialog, show] = state("");
   const load = async () => {
     const m = await api("me");
     user(m);
-    if (!pid && m.projects.length) project(m.projects[0].id);
+    if (!pid && m.projects.length) {
+      const last = localStorage.getItem("project:" + m.id);
+      project(m.projects.find((p) => p.id === last)?.id || m.projects[0].id);
+    }
   };
   effect(() => {
     api("config").then(config);
     load().catch(() => user(null));
   }, []);
   function change(id) {
-    localStorage.setItem("project", id);
+    localStorage.setItem("project:" + me.id, id);
     location.assign("/");
   }
   function signout() {
@@ -171,11 +231,14 @@ function App() {
   if (me === undefined) return null;
   if (!me)
     return (
-      <main className="welcome">
+      <main className="welcome signin">
+        <div className="art">
+          <Blueprint />
+        </div>
         <section>
           {logo}
-          <h1>Sign in to review</h1>
-          <p>Open your project workspace.</p>
+          <h1>Welcome back</h1>
+          <p>Access your design review workspace.</p>
           <Form
             submit={(d) =>
               api("login", d)
@@ -232,7 +295,11 @@ function App() {
     <>
       {logo}
       <b className="divider" />
-      {projects}
+      <div className="projectSelect">
+        <Building2 size={18} />
+        {projects}
+        <ChevronDown size={15} />
+      </div>
       {me.manager && (
         <Icon title="New project" icon={Plus} click={() => show("project")} />
       )}
@@ -241,8 +308,11 @@ function App() {
   const account = (
     <>
       <button className="profile" onClick={() => show("account")}>
-        <i>{me.display_name.charAt(0)}</i>
-        {me.display_name}
+        <i>{initials(me.display_name)}</i>
+        <div>
+          {me.display_name}
+          <small>{roles[current?.role] || "Account"}</small>
+        </div>
       </button>
       <Icon title="Sign out" icon={LogOut} click={signout} />
     </>
@@ -345,10 +415,13 @@ function Desk({ pid, me, head, account, conf }) {
     [side, activate] = state(0),
     [split, divide] = state(false),
     [ratio, resize] = state(50);
+  const [log, showLog] = state(false);
   const [tool, use] = state("pan"),
-    [left, tree] = state(true),
-    [right, thread] = state(true),
-    [register, table] = state(true),
+    [left, tree] = state(innerWidth > 980),
+    [right, thread] = state(
+      innerWidth > 980 || !!location.pathname.split("/")[4],
+    ),
+    [register, table] = state(innerHeight >= 795),
     [hidden, hide] = state(false),
     [dialog, show] = state(""),
     [open, expand] = state(""),
@@ -364,6 +437,15 @@ function Desk({ pid, me, head, account, conf }) {
     JSON.parse(sessionStorage.getItem(store) || "null"),
   );
   const [saving, busy] = state(false);
+  effect(() => {
+    const media = matchMedia("(max-width: 980px)");
+    const adapt = () => {
+      tree(!media.matches);
+      thread(!media.matches);
+    };
+    media.addEventListener("change", adapt);
+    return () => media.removeEventListener("change", adapt);
+  }, []);
   const backward = useRef<View[][]>([[], []]),
     forward = useRef<View[][]>([[], []]),
     input = useRef<HTMLInputElement>(null);
@@ -518,6 +600,7 @@ function Desk({ pid, me, head, account, conf }) {
       }
       if (
         dialog ||
+        log ||
         !w ||
         !view ||
         ["INPUT", "TEXTAREA", "SELECT"].includes(
@@ -530,6 +613,7 @@ function Desk({ pid, me, head, account, conf }) {
         undo();
       } else if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key === "f")) {
         e.preventDefault();
+        if (innerWidth <= 980) thread(false);
         tree(true);
         setTimeout(() => input.current?.focus(), 10);
       } else if (e.key.toLowerCase() === "p" && internal) use("point");
@@ -589,7 +673,8 @@ function Desk({ pid, me, head, account, conf }) {
   const sName = (s) => (s ? s.stage + " · Rev " + s.revision : "No submission");
   const findSub = (id) => data.submissions.find((x) => x.id === id);
   const userName = (id) =>
-    data.members.find((x) => x.id === id)?.display_name || "Unassigned";
+    data.members.find((x) => x.id === id)?.display_name ||
+    (id ? "Former member" : "Unassigned");
   async function run(d: any, ok?: (r: any, w: Workspace) => void) {
     if (saving) return;
     busy(true);
@@ -619,11 +704,13 @@ function Desk({ pid, me, head, account, conf }) {
       fail("Save or clear your response before switching issues.");
       return;
     }
+    if (log) showLog(false);
     const target =
       a ||
       data.anchors.find((x) => x.issue_id === i && x.purpose === "origin") ||
       data.anchors.find((x) => x.issue_id === i);
     select(i);
+    if (innerWidth <= 980) tree(false);
     thread(true);
     highlight(target?.id || "");
     match("");
@@ -631,6 +718,7 @@ function Desk({ pid, me, head, account, conf }) {
     if (target && move) go(from(target), n);
   }
   function begin(target?: Issue) {
+    showLog(false);
     edit({
       issue_id: target?.id,
       version: target?.version,
@@ -640,6 +728,7 @@ function Desk({ pid, me, head, account, conf }) {
       assigned_to: "",
       area: "",
     });
+    if (innerWidth <= 980) tree(false);
     thread(true);
   }
   function mark(a: Anchor) {
@@ -659,6 +748,7 @@ function Desk({ pid, me, head, account, conf }) {
       ...buf,
       anchors: [...buf.anchors, { ...a, prior_id: prior || undefined }],
     });
+    if (innerWidth <= 980) tree(false);
     thread(true);
     use("pan");
     match("");
@@ -1037,6 +1127,7 @@ function Desk({ pid, me, head, account, conf }) {
         />
       )}
       <button disabled={saving} className="primary">
+        <Send size={15} />
         Save {action}
       </button>
     </Form>
@@ -1058,14 +1149,17 @@ function Desk({ pid, me, head, account, conf }) {
         </div>
         <h3>{current.functional_area || "Review comment"}</h3>
         <p className="body">{current.body}</p>
-        <small>Assigned to</small>
         <div className="person">
-          <i>{userName(current.assigned_to)[0]}</i>
-          {userName(current.assigned_to)}
+          <i>{initials(userName(current.assigned_to))}</i>
+          <div>
+            <small>Assigned to</small>
+            {userName(current.assigned_to)}
+          </div>
         </div>
         <hr />
         <div className="row">
-          <strong>Locations · {anchors.length}</strong>
+          <strong>Linked locations</strong>
+          <small className="count">{anchors.length}</small>
           <span />
           {internal && (
             <button className="blue" onClick={() => begin(current)}>
@@ -1078,9 +1172,22 @@ function Desk({ pid, me, head, account, conf }) {
             key={a.id}
             className={"location row " + (aid === a.id ? "sel" : "")}
           >
-            <button onClick={() => pick(item, a)}>
-              <Pin size={14} />
-              {a.label}
+            <button
+              onClick={() => {
+                pick(item, a);
+                if (innerWidth <= 980) thread(false);
+              }}
+            >
+              {a.kind === "model" ? (
+                <Box size={16} />
+              ) : a.kind === "map" ? (
+                <MapPin size={16} />
+              ) : a.geometry.shape === "box" ? (
+                <BookOpen size={16} />
+              ) : (
+                <MapPin size={16} />
+              )}
+              <b>{a.label}</b>
               <small>
                 {data.pages.find((pg) => pg.id === a.page_id)?.page_no
                   ? "p. " +
@@ -1111,7 +1218,7 @@ function Desk({ pid, me, head, account, conf }) {
           .filter((e) => e.issue_id === item)
           .map((e) => (
             <div className="event" key={e.id}>
-              <b>{e.display_name}</b> · {e.changes.role.toUpperCase()}
+              <b>{e.display_name}</b> · {roles[e.changes.role]}
               <small>
                 {timestamp(e.recorded_at)} · {e.action}{" "}
                 {e.action_code || e.resolve_code}{" "}
@@ -1128,11 +1235,24 @@ function Desk({ pid, me, head, account, conf }) {
                     ([k, v]) =>
                       v && !["added", "status", "previous", "role"].includes(k),
                   )
-                  .map(([k, v]) => (
-                    <p key={k}>
-                      {k.replaceAll("_", " ")} · {String(v)}
-                    </p>
-                  ))}
+                  .map(([k, v]) =>
+                    k === "source_row" ? (
+                      <div key={k}>
+                        <strong>Original workbook values</strong>
+                        {Object.entries(v as Record<string, string>).map(
+                          ([name, value]) => (
+                            <p key={name}>
+                              {name} · {value}
+                            </p>
+                          ),
+                        )}
+                      </div>
+                    ) : (
+                      <p key={k}>
+                        {k.replaceAll("_", " ")} · {String(v)}
+                      </p>
+                    ),
+                  )}
                 {e.evidence_id && (
                   <button
                     onClick={() =>
@@ -1185,12 +1305,58 @@ function Desk({ pid, me, head, account, conf }) {
       busy(false);
     }
   }
+  const pageCount = files
+    .filter((f) => f.kind === "pdf")
+    .reduce((n, f) => n + (f.pages || 0), 0);
+  const reviewed = data.completed.filter((x) => x.submission_id === sid).length;
+  const nav = (
+    <nav aria-label="Project sections">
+      <button aria-pressed={!log} onClick={() => showLog(false)}>
+        <PanelsTopLeft size={17} />
+        Review
+      </button>
+      <button aria-pressed={log} onClick={() => showLog(true)}>
+        <MessageSquareText size={17} />
+        Comments log <small>{data.issues.length}</small>
+      </button>
+      <button
+        aria-label="Project summary"
+        onClick={() => show("Project summary")}
+      >
+        <ChartNoAxesColumn size={17} />
+        Summary
+      </button>
+      {pm && (
+        <>
+          <button
+            aria-label="Excel exchange"
+            onClick={() => show("Excel exchange")}
+          >
+            <FileSpreadsheet size={17} />
+            Excel
+          </button>
+          <button
+            aria-label="Project team"
+            onClick={() => show("Project team")}
+          >
+            <Users size={17} />
+            Team
+          </button>
+        </>
+      )}
+    </nav>
+  );
   return (
     <>
       <header>
         {head}
+        {nav}
         <span />
-        <button className="stage" onClick={() => show("Documents")}>
+        <button
+          className="stage"
+          title="Manage submission"
+          onClick={() => show("Documents")}
+        >
           {sName(sub)} <ChevronDown size={14} />
         </button>
         {internal && (
@@ -1206,424 +1372,517 @@ function Desk({ pid, me, head, account, conf }) {
             }
           />
         )}
-        <Icon
-          title="Project summary"
-          icon={Table2}
-          click={() => show("Project summary")}
-        />
-        {pm && (
-          <>
-            <Icon
-              title="Excel exchange"
-              icon={Sheet}
-              click={() => show("Excel exchange")}
-            />
-            <Icon
-              title="Project team"
-              icon={Settings}
-              click={() => show("Project team")}
-            />
-          </>
-        )}
         <b className="divider" />
         {account}
       </header>
-      <div className="toolbar row">
-        <Icon
-          title="Toggle files"
-          active={left}
-          icon={PanelLeft}
-          click={() => tree(!left)}
-        />
-        <Icon icon={ArrowLeft} title="Back" click={() => history(true)} />
-        <Icon icon={ArrowRight} title="Forward" click={() => history(false)} />
-        <b className="divider" />
-        {[
-          ["pan", "Pan", Hand],
-          ["text", "Select text", TextSelect],
-          ["point", "Pin (P)", Pin],
-          ["box", "Rectangle", Square],
-          ["arrow", "Arrow", MoveUpRight],
-        ].map(([key, title, I]: any, j) => (
+      <div className="review" hidden={log}>
+        <div className="toolbar row">
           <Icon
-            key={key}
-            disabled={j > 1 && !internal}
-            title={title}
-            icon={I}
-            active={tool === key}
-            click={() => use(key)}
-          />
-        ))}
-        <Icon
-          title="Undo markup"
-          icon={Undo2}
-          disabled={!draft?.anchors.length}
-          click={undo}
-        />
-        <Icon
-          title="Toggle annotations"
-          icon={hidden ? EyeOff : Eye}
-          click={() => hide(!hidden)}
-        />
-        <b className="divider" />
-        <Icon
-          title="Zoom out"
-          icon={Minus}
-          click={() => go({ ...view, zoom: Math.max(0.5, view.zoom / 1.25) })}
-        />
-        <button
-          title="Fit page"
-          aria-label="Fit page"
-          onClick={() => go({ ...view, zoom: 1, center: undefined })}
-        >
-          {Math.round(view.zoom * 100)}%
-        </button>
-        <Icon
-          title="Zoom in"
-          icon={Plus}
-          click={() => go({ ...view, zoom: Math.min(10, view.zoom * 1.25) })}
-        />
-        <Icon
-          title="Rotate"
-          icon={RotateCw}
-          click={() => go({ ...view, rotation: (view.rotation + 90) % 360 })}
-        />
-        <Icon
-          title="Split view"
-          icon={Columns2}
-          active={split}
-          click={() => {
-            divide(!split);
-            activate(0);
-          }}
-        />
-        <Icon
-          title="Full screen"
-          icon={Maximize}
-          click={() =>
-            document.fullscreenElement
-              ? document.exitFullscreen()
-              : document.documentElement.requestFullscreen()
-          }
-        />
-        <span />
-        <small className="saved">
-          {status === "Saved" && <Check size={14} />} {status}
-        </small>
-        <Icon
-          title="Refresh"
-          icon={RefreshCw}
-          click={() =>
-            read()
-              .then(() => {
-                fail("");
-                say("Refreshed");
-              })
-              .catch(bad)
-          }
-        />
-        {internal && (
-          <button
-            className="primary"
-            disabled={!!draft}
-            onClick={() => {
-              begin();
-              use("point");
+            title="Toggle files"
+            active={left}
+            icon={PanelLeft}
+            click={() => {
+              if (innerWidth <= 980) thread(false);
+              tree(!left);
             }}
+          />
+          <Icon icon={ArrowLeft} title="Back" click={() => history(true)} />
+          <Icon
+            icon={ArrowRight}
+            title="Forward"
+            click={() => history(false)}
+          />
+          <b className="divider" />
+          {[
+            ["pan", "Pan", Hand],
+            ["text", "Select text", TextSelect],
+            ["point", "Pin (P)", Pin],
+            ["box", "Rectangle", Square],
+            ["arrow", "Arrow", MoveUpRight],
+          ].map(([key, title, I]: any, j) => (
+            <Icon
+              key={key}
+              caption={["Pan", "Text", "Pin", "Box", "Arrow"][j]}
+              disabled={j > 1 && !internal}
+              title={title}
+              icon={I}
+              active={tool === key}
+              click={() => {
+                if (innerWidth <= 980) {
+                  tree(false);
+                  thread(false);
+                }
+                use(key);
+              }}
+            />
+          ))}
+          <Icon
+            title="Undo markup"
+            icon={Undo2}
+            disabled={!draft?.anchors.length}
+            click={undo}
+          />
+          <Icon
+            title="Toggle annotations"
+            icon={hidden ? EyeOff : Eye}
+            click={() => hide(!hidden)}
+          />
+          <b className="divider" />
+          <Icon
+            title="Zoom out"
+            icon={Minus}
+            click={() => go({ ...view, zoom: Math.max(0.5, view.zoom / 1.25) })}
+          />
+          <button
+            title="Fit page"
+            aria-label="Fit page"
+            onClick={() => go({ ...view, zoom: 1, center: undefined })}
           >
-            <Plus size={16} />
-            New issue
+            {Math.round(view.zoom * 100)}%
           </button>
-        )}
-        <Icon
-          title="Toggle thread"
-          icon={PanelRight}
-          active={right}
-          click={() => thread(!right)}
-        />
-      </div>
-      <div className="work">
-        {left && (
-          <aside className="files">
-            <div className="row">
-              <strong>Documents</strong>
-              <span />
-              {pm && (
-                <Icon
-                  title="Upload"
-                  icon={Upload}
-                  click={() => show("Documents")}
-                />
-              )}
-            </div>
-            <select
-              aria-label="Submission"
-              value={sid}
-              onChange={(e) => {
-                go(fresh(e.target.value));
-                search("");
+          <Icon
+            title="Zoom in"
+            icon={Plus}
+            click={() => go({ ...view, zoom: Math.min(10, view.zoom * 1.25) })}
+          />
+          <Icon
+            title="Rotate"
+            icon={RotateCw}
+            click={() => go({ ...view, rotation: (view.rotation + 90) % 360 })}
+          />
+          <Icon
+            title="Split view"
+            caption="Split"
+            icon={Columns2}
+            active={split}
+            click={() => {
+              divide(!split);
+              activate(0);
+            }}
+          />
+          <Icon
+            title="Full screen"
+            icon={Maximize}
+            click={() =>
+              document.fullscreenElement
+                ? document.exitFullscreen()
+                : document.documentElement.requestFullscreen()
+            }
+          />
+          <span />
+          <small className="saved">
+            {status === "Saved" && <CloudCheck size={16} />} {status}
+          </small>
+          <Icon
+            title="Refresh"
+            icon={RefreshCw}
+            click={() =>
+              read()
+                .then(() => {
+                  fail("");
+                  say("Refreshed");
+                })
+                .catch(bad)
+            }
+          />
+          {internal && (
+            <button
+              className="primary"
+              disabled={!!draft}
+              onClick={() => {
+                begin();
+                use("point");
               }}
             >
-              {data.submissions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {sName(s)}
-                </option>
-              ))}
-            </select>
-            <div className="find">
-              <Search size={15} />
-              <input
-                ref={input}
-                placeholder="Find sheet or text   /"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-              {query && (
-                <Icon title="Clear" icon={X} click={() => search("")} />
-              )}
-            </div>
-            <div className="scroll">
-              {pending && <p className="hint">Indexing · Search incomplete</p>}
-              {canSeed && (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    run(
-                      {
-                        action: "sampleIssues",
-                        submission_id: data.submissions[0].id,
-                      },
-                      () => location.reload(),
-                    )
-                  }
-                >
-                  Load issues 18 & 19
-                </button>
-              )}
-              {query
-                ? hits.map((h) => {
-                    const pg = data.pages.find((x) => x.id === h.id),
-                      f =
-                        files.find((x) => x.id === pg?.file_id) ||
-                        data.files.find((x) => x.id === pg?.file_id);
-                    return (
-                      pg &&
-                      f && (
-                        <button
-                          key={h.id}
-                          className="hit"
-                          onClick={() =>
-                            go(
-                              fresh(f.submission_id, pg),
-                              view.page_id ? 1 : side,
-                            )
-                          }
-                        >
-                          {label(pg)} · p. {pg.page_no}
-                          <small>{h.excerpt}</small>
-                        </button>
-                      )
-                    );
-                  })
-                : files.map((f) => (
-                    <React.Fragment key={f.id}>
-                      <button className="file" onClick={() => openFile(f)}>
-                        {open === f.id ? (
-                          <ChevronDown size={14} />
-                        ) : (
-                          <ChevronRight size={14} />
-                        )}
-                        {f.kind === "pdf" ? (
-                          <FileText size={16} />
-                        ) : (
-                          <Box size={16} />
-                        )}
-                        {f.slot}
-                        <span />
-                        <small>{f.pages || ""}</small>
-                      </button>
-                      {f.processing !== "ready" && (
-                        <p>
-                          {f.processing} · {filePages(f.id).length}/
-                          {f.pages || "?"} {f.error}
-                          {pm && f.processing === "failed" && (
-                            <button
-                              onClick={() =>
-                                run({ action: "retry", file_id: f.id })
-                              }
-                            >
-                              Retry
-                            </button>
-                          )}
-                        </p>
-                      )}
-                      {f.id === open &&
-                        f.processing === "ready" &&
-                        filePages(f.id).map((pg) => (
-                          <div
-                            key={pg.id}
-                            ref={(el) => {
-                              if (
-                                el &&
-                                pg.id === page?.id &&
-                                el.parentElement?.dataset.last !== pg.id
-                              ) {
-                                el.parentElement!.dataset.last = pg.id;
-                                el.scrollIntoView({ block: "center" });
-                              }
-                            }}
-                            className={
-                              "page row " + (pg.id === page?.id ? "sel" : "")
-                            }
-                          >
-                            <button
-                              onClick={() => go(fresh(sid, pg))}
-                              title={f.file_name + " · " + pg.printed_label}
-                            >
-                              <img
-                                loading="lazy"
-                                src={base + "/thumb/" + pg.id}
-                              />
-                              {label(pg)}
-                              {complete(pg) && <Check size={12} />}
-                            </button>
-                            <span />
-                            <small>{pg.page_no}</small>
-                            {pg.id === page?.id && internal && (
-                              <Icon
-                                title="Correct index"
-                                icon={Pencil}
-                                click={() => show("Correct index")}
-                              />
-                            )}
-                          </div>
-                        ))}
-                    </React.Fragment>
-                  ))}
-              {!files.length && (
-                <button onClick={() => show("Documents")}>
-                  Manage documents
-                </button>
-              )}
-            </div>
-            <button
-              className="outline"
-              onClick={() => go({ ...fresh(sid), kind: "map" })}
-            >
-              <Map size={16} />
-              Site map
+              <Plus size={16} />
+              New issue
             </button>
-          </aside>
-        )}
-        <main className="center">
-          <div className="panes">
-            {pane(views[0], 0)}
-            {split && (
-              <>
-                <div
-                  className="handle"
-                  onPointerDown={(e) =>
-                    e.currentTarget.setPointerCapture(e.pointerId)
-                  }
-                  onPointerMove={(e) => {
-                    if (e.buttons) {
-                      const r =
-                        e.currentTarget.parentElement!.getBoundingClientRect();
-                      resize(
-                        Math.max(
-                          20,
-                          Math.min(80, (100 * (e.clientX - r.left)) / r.width),
-                        ),
-                      );
-                    }
-                  }}
-                />
-                {pane(views[1], 1)}
-              </>
-            )}
-          </div>
-          <div className="register">
-            <div className="row">
-              <button onClick={() => table(!register)}>
-                <Table2 size={16} />
-                Issue register <small>{showIssues.length}</small>
-              </button>
-              <span />
+          )}
+          <Icon
+            title="Toggle thread"
+            icon={PanelRight}
+            active={right}
+            click={() => {
+              if (innerWidth <= 980) tree(false);
+              thread(!right);
+            }}
+          />
+        </div>
+        <div className="work">
+          {left && (
+            <aside className="files">
+              <div className="row">
+                <FolderOpen size={18} />
+                <strong>Documents</strong>
+                <span />
+                {pm && (
+                  <Icon
+                    title="Upload"
+                    icon={Upload}
+                    click={() => show("Documents")}
+                  />
+                )}
+                <div className="dismiss">
+                  <Icon
+                    title="Close documents"
+                    icon={X}
+                    click={() => tree(false)}
+                  />
+                </div>
+              </div>
               <select
-                aria-label="Queue"
-                value={filter}
+                aria-label="Submission"
+                value={sid}
                 onChange={(e) => {
-                  queue(e.target.value);
-                  table(true);
+                  go(fresh(e.target.value));
+                  search("");
                 }}
               >
-                <option value="all">All issues</option>
-                {Object.entries({ ...badge, unmatched: "Unmatched" }).map(
-                  ([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ),
-                )}
+                {data.submissions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {sName(s)}
+                  </option>
+                ))}
               </select>
-              <Icon
-                title="Toggle register"
-                icon={register ? ChevronDown : ChevronUp}
-                click={() => table(!register)}
-              />
-            </div>
-            {register && (
-              <div className="grid">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>Comment</th>
-                      <th>Assigned to</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {showIssues.map((i) => (
-                      <tr
-                        className={item === i.id ? "sel" : ""}
-                        key={i.id}
-                        onClick={() => pick(i.id)}
-                      >
-                        <td>#{i.number}</td>
-                        <td>{i.body}</td>
-                        <td>{userName(i.assigned_to)}</td>
-                        <td>
-                          <small className={"badge " + i.status}>
-                            {badge[i.status]}
-                          </small>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!showIssues.length && <p>No issues in this queue.</p>}
+              <div className="find">
+                <Search size={15} />
+                <input
+                  ref={input}
+                  placeholder="Find sheet or text"
+                  aria-label="Find sheet or text"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                {!query && <kbd>/</kbd>}
+                {query && (
+                  <Icon title="Clear" icon={X} click={() => search("")} />
+                )}
               </div>
-            )}
-          </div>
-        </main>
-        {right && (
-          <aside className="thread">
-            <div className="row">
-              <strong>Issue details</strong>
-              <span />
-              {current && <small>v{current.version}</small>}
+              {pageCount > 0 && internal && (
+                <div className="progress">
+                  <div className="row">
+                    Pages reviewed
+                    <span />
+                    <b>
+                      {reviewed} / {pageCount}
+                    </b>
+                  </div>
+                  <progress max={pageCount} value={reviewed} />
+                </div>
+              )}
+              <div className="scroll">
+                {query && !hits.length && !pending && (
+                  <p className="noHits">No matching pages</p>
+                )}
+                {pending && (
+                  <p className="hint">Indexing · Search incomplete</p>
+                )}
+                {canSeed && (
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      run(
+                        {
+                          action: "sampleIssues",
+                          submission_id: data.submissions[0].id,
+                        },
+                        () => location.reload(),
+                      )
+                    }
+                  >
+                    Load issues 18 & 19
+                  </button>
+                )}
+                {query
+                  ? hits.map((h) => {
+                      const pg = data.pages.find((x) => x.id === h.id),
+                        f =
+                          files.find((x) => x.id === pg?.file_id) ||
+                          data.files.find((x) => x.id === pg?.file_id);
+                      return (
+                        pg &&
+                        f && (
+                          <button
+                            key={h.id}
+                            className="hit"
+                            onClick={() => {
+                              if (innerWidth <= 980) tree(false);
+                              go(
+                                fresh(f.submission_id, pg),
+                                view.page_id && innerWidth > 980 ? 1 : side,
+                              );
+                            }}
+                          >
+                            {label(pg)} · p. {pg.page_no}
+                            <small>{h.excerpt}</small>
+                          </button>
+                        )
+                      );
+                    })
+                  : files.map((f) => (
+                      <React.Fragment key={f.id}>
+                        <button
+                          className="file"
+                          aria-expanded={open === f.id}
+                          onClick={() => openFile(f)}
+                        >
+                          {open === f.id ? (
+                            <ChevronDown size={14} />
+                          ) : (
+                            <ChevronRight size={14} />
+                          )}
+                          {f.kind === "pdf" ? (
+                            <FileText size={16} />
+                          ) : (
+                            <Box size={16} />
+                          )}
+                          {f.slot}
+                          <span />
+                          <small>{f.pages || ""}</small>
+                        </button>
+                        {f.processing !== "ready" && (
+                          <p>
+                            {f.processing} · {filePages(f.id).length}/
+                            {f.pages || "?"} {f.error}
+                            {pm && f.processing === "failed" && (
+                              <button
+                                onClick={() =>
+                                  run({ action: "retry", file_id: f.id })
+                                }
+                              >
+                                Retry
+                              </button>
+                            )}
+                          </p>
+                        )}
+                        {f.id === open &&
+                          f.processing === "ready" &&
+                          filePages(f.id).map((pg) => (
+                            <div
+                              key={pg.id}
+                              ref={(el) => {
+                                if (
+                                  el &&
+                                  pg.id === page?.id &&
+                                  el.parentElement?.dataset.last !== pg.id
+                                ) {
+                                  el.parentElement!.dataset.last = pg.id;
+                                  el.scrollIntoView({ block: "center" });
+                                }
+                              }}
+                              className={
+                                "page row " + (pg.id === page?.id ? "sel" : "")
+                              }
+                            >
+                              <button
+                                onClick={() => {
+                                  go(fresh(sid, pg));
+                                  if (innerWidth <= 980) tree(false);
+                                }}
+                                title={f.file_name + " · " + pg.printed_label}
+                              >
+                                <img
+                                  loading="lazy"
+                                  src={base + "/thumb/" + pg.id}
+                                />
+                                <b>{label(pg)}</b>
+                                {complete(pg) && <Check size={12} />}
+                              </button>
+                              <span />
+                              <small>p. {pg.page_no}</small>
+                              {pg.id === page?.id && internal && (
+                                <Icon
+                                  title="Correct index"
+                                  icon={Pencil}
+                                  click={() => show("Correct index")}
+                                />
+                              )}
+                            </div>
+                          ))}
+                      </React.Fragment>
+                    ))}
+                {!files.length && (
+                  <button onClick={() => show("Documents")}>
+                    Manage documents
+                  </button>
+                )}
+              </div>
+              <button
+                className="outline"
+                onClick={() => {
+                  if (innerWidth <= 980) tree(false);
+                  go({ ...fresh(sid), kind: "map" });
+                }}
+              >
+                <Map size={16} />
+                Site map <span />
+                <ArrowUpRight size={15} />
+              </button>
+            </aside>
+          )}
+          <main className="center">
+            <div className="panes">
+              {pane(views[0], 0)}
+              {split && (
+                <>
+                  <div
+                    className="handle"
+                    onPointerDown={(e) =>
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                    }
+                    onPointerMove={(e) => {
+                      if (e.buttons) {
+                        const r =
+                          e.currentTarget.parentElement!.getBoundingClientRect();
+                        resize(
+                          Math.max(
+                            20,
+                            Math.min(
+                              80,
+                              (100 * (e.clientX - r.left)) / r.width,
+                            ),
+                          ),
+                        );
+                      }
+                    }}
+                  />
+                  {pane(views[1], 1)}
+                </>
+              )}
             </div>
-            {draft ? (
-              <div className="scroll detail">{draftForm}</div>
-            ) : (
-              threadView
-            )}
-          </aside>
-        )}
+            <div className="register">
+              <div className="row">
+                <button onClick={() => table(!register)}>
+                  <Table2 size={16} />
+                  Issue register <small>{showIssues.length}</small>
+                </button>
+                <span />
+                <select
+                  aria-label="Queue"
+                  value={filter}
+                  onChange={(e) => {
+                    queue(e.target.value);
+                    table(true);
+                  }}
+                >
+                  <option value="all">All issues</option>
+                  {Object.entries({ ...badge, unmatched: "Unmatched" }).map(
+                    ([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ),
+                  )}
+                </select>
+                <Icon
+                  title="Open comments log"
+                  icon={ArrowUpRight}
+                  click={() => showLog(true)}
+                />
+                <Icon
+                  title="Toggle register"
+                  icon={register ? ChevronDown : ChevronUp}
+                  click={() => table(!register)}
+                />
+              </div>
+              {register && (
+                <div className="grid">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Comment</th>
+                        <th>Assigned to</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {showIssues.map((i) => (
+                        <tr
+                          className={item === i.id ? "sel" : ""}
+                          key={i.id}
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") pick(i.id);
+                          }}
+                          onClick={() => pick(i.id)}
+                        >
+                          <td>#{i.number}</td>
+                          <td title={i.body}>{i.body}</td>
+                          <td>{userName(i.assigned_to)}</td>
+                          <td>
+                            <small className={"badge " + i.status}>
+                              {badge[i.status]}
+                            </small>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {!showIssues.length && <p>No issues in this queue.</p>}
+                </div>
+              )}
+            </div>
+          </main>
+          {right && (
+            <aside className="thread">
+              <div className="row">
+                <MessageSquareText size={18} />
+                <strong>{draft ? "Draft" : "Issue details"}</strong>
+                <span />
+                {current && !draft && <small>v{current.version}</small>}
+                <div className="dismiss">
+                  <Icon
+                    title="Close details"
+                    icon={X}
+                    click={() => thread(false)}
+                  />
+                </div>
+              </div>
+              {draft ? (
+                <div className="scroll detail">{draftForm}</div>
+              ) : (
+                threadView
+              )}
+            </aside>
+          )}
+        </div>
+      </div>
+      <div hidden={!log}>
+        <Comments
+          {...{
+            log,
+            data,
+            select: item,
+            filter,
+            queue,
+            pm,
+            excel: () => show("Excel exchange"),
+            open: (i) => {
+              if (draft) {
+                fail("Save or discard the open draft in Review first.");
+                return;
+              }
+              pick(i.id);
+            },
+            unmatched,
+            userName,
+          }}
+        />
       </div>
       {dialog && (
-        <Dialog name={dialog} close={() => show("")}>
+        <Dialog
+          name={dialog}
+          close={() => {
+            show("");
+            fail("");
+          }}
+        >
+          {error && (
+            <p role="alert" className="alert">
+              {error}
+            </p>
+          )}
           {dialog === "Correct index" && page && (
             <Form
               submit={(d) =>
@@ -1659,9 +1918,17 @@ function Desk({ pid, me, head, account, conf }) {
                 {sName(sub)} {sub?.sealed_at ? "· Sealed" : ""}
               </h3>
               {files.map((f) => (
-                <p key={f.id}>
-                  {f.slot} · {f.file_name} · {f.processing}
-                </p>
+                <div className="fileLine row" key={f.id}>
+                  <FileText size={17} />
+                  <div>
+                    <strong>{f.slot}</strong>
+                    <small>{f.file_name}</small>
+                  </div>
+                  <span />
+                  <small className={"badge " + f.processing}>
+                    {f.processing}
+                  </small>
+                </div>
               ))}
               {pm && (
                 <>
@@ -1771,12 +2038,19 @@ function Desk({ pid, me, head, account, conf }) {
           {dialog === "Project team" && (
             <>
               {data.members.map((m) => (
-                <div key={m.id}>
+                <div key={m.id} className="member">
                   <div className="row">
-                    {m.display_name} · {m.role}
+                    <div className="person">
+                      <i>{initials(m.display_name)}</i>
+                      <div>
+                        {m.display_name}
+                        <small>{roles[m.role]}</small>
+                      </div>
+                    </div>
                     <span />
                     {m.id !== me.id && (
                       <button
+                        aria-label={"Remove " + m.display_name}
                         onClick={() => run({ action: "remove", member: m.id })}
                       >
                         Remove
@@ -1825,7 +2099,7 @@ function Desk({ pid, me, head, account, conf }) {
                     <input name="oidc" type="checkbox" /> OIDC account
                   </label>
                 )}
-                <select name="role">
+                <select name="role" aria-label="Project role">
                   <option value="reviewer">Reviewer</option>
                   <option value="eor">Consultant</option>
                   <option value="pm">Project manager</option>
@@ -1837,15 +2111,23 @@ function Desk({ pid, me, head, account, conf }) {
           )}
           {dialog === "Project summary" && (
             <>
-              <h3>
-                {data.issues.length} issues ·{" "}
-                {
-                  data.issues.filter((i) => i.closure_basis === "verified")
-                    .length
-                }{" "}
-                verified
-              </h3>
-              <p>{data.completed.length} personal sheet reviews</p>
+              <div className="metrics">
+                {[
+                  ["Issues", data.issues.length],
+                  [
+                    "Verified",
+                    data.issues.filter((i) => i.closure_basis === "verified")
+                      .length,
+                  ],
+                  ["My reviews", data.completed.length],
+                ].map(([k, n]) => (
+                  <div key={k}>
+                    <small>{k}</small>
+                    <strong>{n}</strong>
+                  </div>
+                ))}
+              </div>
+              <h3>Review time</h3>
               {data.members
                 .filter((m) => pm || m.id === me.id)
                 .map((m) => (
@@ -1889,12 +2171,30 @@ function Desk({ pid, me, head, account, conf }) {
                   <hr />
                   <h3>Sign-offs and project history</h3>
                   {data.history.map((h, j) => (
-                    <details key={j}>
+                    <details className="auditEntry" key={j}>
                       <summary>
                         {timestamp(h.recorded_at)} · {h.display_name} ·{" "}
                         {h.action}
                       </summary>
-                      {JSON.stringify(h.changes)}
+                      <dl>
+                        {Object.entries(h.changes)
+                          .filter(
+                            ([k]) =>
+                              !["actor", "request_id", "project_id"].includes(
+                                k,
+                              ),
+                          )
+                          .map(([k, v]) => (
+                            <React.Fragment key={k}>
+                              <dt>{k.replaceAll("_", " ")}</dt>
+                              <dd>
+                                {typeof v === "object"
+                                  ? JSON.stringify(v, null, 2)
+                                  : String(v)}
+                              </dd>
+                            </React.Fragment>
+                          ))}
+                      </dl>
                     </details>
                   ))}
                 </>
@@ -1902,13 +2202,13 @@ function Desk({ pid, me, head, account, conf }) {
             </>
           )}
           {dialog === "Excel exchange" && (
-            <Suspense>
-              <Exchange {...{ root, sid, read, bad }} />
+            <Suspense fallback={<p role="status">Loading workbook tools…</p>}>
+              <Exchange {...{ root, sid, read }} />
             </Suspense>
           )}
         </Dialog>
       )}
-      {error && (
+      {!dialog && error && (
         <button onClick={() => fail("")} className="warning">
           {error} ×
         </button>
