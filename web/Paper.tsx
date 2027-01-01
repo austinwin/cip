@@ -7,6 +7,7 @@ import {
   type PDFPageProxy,
   type PageViewport,
 } from "pdfjs-dist";
+import { InkShape, type Ink, type Stroke } from "./Ink";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { capturePoint, captureBox } from "../pdf-anchor.mjs";
 import { type View, type Anchor, type Page, type Point, label } from "./types";
@@ -17,6 +18,9 @@ type Props = {
   page: Page;
   marks: (Anchor & { number?: number })[];
   tool: string;
+  template?: Omit<Ink, "points" | "rotation">;
+  strokes: Stroke[];
+  onInk: (m: Ink) => void;
   onMark: (a: Anchor) => void;
   onPick: (a: Anchor) => void;
   active?: string;
@@ -66,6 +70,9 @@ export default function Paper({
   view,
   marks,
   tool,
+  template,
+  strokes,
+  onInk,
   onMark,
   onPick,
   active,
@@ -172,6 +179,26 @@ export default function Paper({
         )
           tiles.push(<Tile key={x + "-" + y} x={x} y={y} v={v} page={pdf} />);
       }
+  function stroke(e, origin): Point[] {
+    const p = capturePoint(
+      e,
+      e.currentTarget.getBoundingClientRect(),
+      v,
+    ) as Point;
+    if (tool === "ink:pen" || tool === "ink:highlight") {
+      const a: Point[] = origin.path;
+      const last = a.at(-1)!;
+      if (
+        a.length < 12000 &&
+        Math.hypot(p[0] - last[0], p[1] - last[1]) * v!.scale > 0.8
+      )
+        a.push(p);
+      return [...a];
+    }
+    return ["ink:label", "ink:symbol"].includes(tool)
+      ? [p]
+      : [origin.path[0], p];
+  }
   function capture(e, origin): Point[] {
     const r = e.currentTarget.getBoundingClientRect();
     if (tool === "box") return captureBox(origin, e, r, v);
@@ -192,7 +219,7 @@ export default function Paper({
       <g
         key={a.id || i}
         onPointerDown={(e) => {
-          if (a.id) {
+          if (a.id && !template) {
             e.stopPropagation();
             onPick(a);
           }
@@ -273,6 +300,15 @@ export default function Paper({
               if (e.button !== 0) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               start.current = {
+                path: template
+                  ? [
+                      capturePoint(
+                        e,
+                        e.currentTarget.getBoundingClientRect(),
+                        v,
+                      ),
+                    ]
+                  : [],
                 clientX: e.clientX,
                 clientY: e.clientY,
                 x: box.current!.scrollLeft,
@@ -289,7 +325,7 @@ export default function Paper({
                 );
               else if (tool !== "point")
                 try {
-                  draw(capture(e, o));
+                  draw(template ? stroke(e, o) : capture(e, o));
                 } catch {
                   draw([]);
                 }
@@ -316,6 +352,17 @@ export default function Paper({
                 return;
               }
               try {
+                if (template) {
+                  const points = stroke(e, o);
+                  if (
+                    points.length === 2 &&
+                    points[0][0] === points[1][0] &&
+                    points[0][1] === points[1][1]
+                  )
+                    return;
+                  onInk({ ...template, rotation: v.rotation, points });
+                  return;
+                }
                 const points = capture(e, o);
                 onMark({
                   page_id: page.id,
@@ -347,8 +394,30 @@ export default function Paper({
                 <path d="M0,0 L6,3 L0,6Z" fill="context-stroke" />
               </marker>
             </defs>
+            {(strokes.length > 0 || (template && preview.length > 0)) && (
+              <g
+                pointerEvents="none"
+                transform={"matrix(" + v.transform.join(" ") + ")"}
+              >
+                {strokes.map((m) => (
+                  <g key={m.id} data-ink={m.geometry.kind}>
+                    <InkShape mark={m.geometry} />
+                  </g>
+                ))}
+                {template && preview.length > 0 && (
+                  <InkShape
+                    mark={{
+                      ...template,
+                      rotation: v.rotation,
+                      points: preview,
+                    }}
+                  />
+                )}
+              </g>
+            )}
             {marks.map(mark)}
-            {preview.length > 0 &&
+            {!template &&
+              preview.length > 0 &&
               mark(
                 {
                   label: "",

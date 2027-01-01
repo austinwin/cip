@@ -86,6 +86,9 @@ import {
 import "./style.css";
 import { Discussion, Quote, Editor, NewComment } from "./Discussion";
 import { roles, UsersPanel } from "./Users";
+import { Portfolio, ProjectFields } from "./Portfolio";
+import { FileTabs, useDocuments } from "./FileTabs";
+import { useMarkup } from "./Markup";
 import { useTabs } from "./Tabs";
 import "./workspace.css";
 import { useLayout } from "./Layout";
@@ -197,10 +200,6 @@ function App() {
   const load = async () => {
     const m = await api("me");
     user(m);
-    if (!pid && m.projects.length) {
-      const last = localStorage.getItem("project:" + m.id);
-      project(m.projects.find((p) => p.id === last)?.id || m.projects[0].id);
-    }
   };
   effect(() => {
     api("config").then(config);
@@ -208,7 +207,7 @@ function App() {
   }, []);
   function change(id) {
     localStorage.setItem("project:" + me.id, id);
-    location.assign("/");
+    location.assign(id ? "/projects/" + id : "/projects");
   }
   function signout() {
     if (
@@ -289,9 +288,12 @@ function App() {
       value={current?.id || ""}
       onChange={(e) => change(e.target.value)}
     >
-      <option value="" disabled>
-        Choose project
-      </option>
+      {!pid && (
+        <option value="" disabled>
+          Choose project
+        </option>
+      )}
+      {pid && <option value="">All projects…</option>}
       {me.projects.map((x) => (
         <option key={x.id} value={x.id}>
           {x.title}
@@ -301,14 +303,21 @@ function App() {
   );
   const head = (
     <>
-      {logo}
+      <a
+        href="/projects"
+        className="projectsHome"
+        aria-label="All projects"
+        title="All projects"
+      >
+        {logo}
+      </a>
       <b className="divider" />
       <div className="projectSelect">
         <Building2 size={18} />
         {projects}
         <ChevronDown size={15} />
       </div>
-      {me.manager && (
+      {me.manager && (pid || !me.projects.length) && (
         <Icon title="New project" icon={Plus} click={() => show("project")} />
       )}
     </>
@@ -343,6 +352,10 @@ function App() {
           First stage
           <input name="stage" required defaultValue="90%" />
         </label>
+        <details>
+          <summary>Project information</summary>
+          <ProjectFields />
+        </details>
         <button className="primary">Create project</button>
       </Form>
       <hr />
@@ -366,12 +379,20 @@ function App() {
             <span />
             {account}
           </header>
-          <main className="welcome">
-            <section>
-              <h1>{pid ? "Project unavailable" : "Start a review"}</h1>
-              {setup}
-            </section>
-          </main>
+          {!pid && me.projects.length ? (
+            <Portfolio
+              change={change}
+              create={me.manager ? () => show("project") : undefined}
+              load={load}
+            />
+          ) : (
+            <main className="welcome">
+              <section>
+                <h1>{pid ? "Project unavailable" : "Start a review"}</h1>
+                {setup}
+              </section>
+            </main>
+          )}
         </>
       )}
       {dialog && (
@@ -448,7 +469,8 @@ function Desk({ pid, me, head, account, conf }) {
   const [w, set] = state<Workspace>(),
     [error, fail] = state(""),
     [status, say] = state("Saved"),
-    [views, put] = state<View[]>([]),
+    docs = useDocuments("files:" + pid + ":" + me.id),
+    views = docs.views,
     [side, activate] = state(0),
     [split, divide] = state(false),
     [ratio, resize] = state(50);
@@ -489,9 +511,7 @@ function Desk({ pid, me, head, account, conf }) {
   effect(() => {
     if (location.pathname.split("/")[4] || draft) thread(true);
   }, []);
-  const backward = useRef<View[][]>([[], []]),
-    forward = useRef<View[][]>([[], []]),
-    input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const retry = useRef({ body: "", id: "" });
   const read = async () => {
     const data: Workspace = await api(root);
@@ -525,10 +545,10 @@ function Desk({ pid, me, head, account, conf }) {
         const pg = data.pages.find((x) => x.file_id === first?.id);
         const v =
           i && !anchor ? fresh(s) : anchor ? from(anchor, !!i) : fresh(s, pg);
-        put([v, v]);
+        const start = docs.initialize(v, data, !!i);
         select(issue?.id || "");
         highlight(anchor?.id || "");
-        expand(v.file_id || "");
+        expand(start.file_id || "");
       })
       .catch(bad);
   }, []);
@@ -540,6 +560,7 @@ function Desk({ pid, me, head, account, conf }) {
     return () => window.removeEventListener("membersChanged", refresh);
   }, [root]);
   const [updates, notify] = state(false);
+  const [markRevision, syncMarks] = state(0);
   const [openDiscussion, focusDiscussion] = state(false);
   effect(() => {
     if (openDiscussion) {
@@ -556,6 +577,7 @@ function Desk({ pid, me, head, account, conf }) {
       try {
         const a = await api(root + "/activity");
         if (!live) return;
+        syncMarks(a.markups);
         const changed =
           a.role !== w!.role ||
           a.threads !== w!.issues.length ||
@@ -659,23 +681,34 @@ function Desk({ pid, me, head, account, conf }) {
     external = w?.role === "eor";
   const current = w?.issues.find((x) => x.id === item),
     anchors = w?.anchors.filter((x) => x.issue_id === item) || [];
+  const ink = useMarkup({
+    markRevision,
+    root,
+    pid,
+    views,
+    side,
+    tool,
+    use,
+    me,
+    w,
+    hide,
+    hidden,
+    fail,
+    show,
+    split,
+  });
   function go(v: View, n = side, push = true) {
-    if (push) {
-      backward.current[n].push(views[n]);
-      forward.current[n] = [];
-    }
-    put((old) => old.map((x, j) => (j === n ? v : x)));
+    docs.move(n, v, push);
+    focusFile(v, n);
+  }
+  function focusFile(v: View, n: number) {
     activate(n);
     if (n === 1) divide(true);
     expand(v.file_id || "");
   }
   function history(back: boolean) {
-    const [a, b] = back ? [backward, forward] : [forward, backward],
-      v = a.current[side].pop();
-    if (v) {
-      b.current[side].push(view);
-      go(v, side, false);
-    }
+    const v = docs.navigate(side, back);
+    if (v) focusFile(v, side);
   }
   function turn(delta: number) {
     const pg = w?.pages.find(
@@ -713,7 +746,10 @@ function Desk({ pid, me, head, account, conf }) {
         return;
       if ((e.metaKey || e.ctrlKey) && e.key === "z") {
         e.preventDefault();
-        undo();
+        if (ink.template) {
+          if (e.shiftKey) ink.redo();
+          else ink.undo();
+        } else undo();
       } else if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key === "f")) {
         e.preventDefault();
         if (layout.narrow) thread(false);
@@ -974,9 +1010,7 @@ function Desk({ pid, me, head, account, conf }) {
       return;
     }
     if (n === 0) {
-      put(([a, b]) => [b, a]);
-      backward.current.reverse();
-      forward.current.reverse();
+      docs.swap();
     }
     divide(false);
     activate(0);
@@ -1019,7 +1053,13 @@ function Desk({ pid, me, head, account, conf }) {
                 : f?.slot || "Select a file"}
           </strong>
           <span />
-          {sName(findSub(v.submission_id))}
+          <small>{sName(findSub(v.submission_id))}</small>
+          <FileTabs
+            docs={docs}
+            data={data}
+            n={n}
+            focus={(v) => focusFile(v, n)}
+          />
           {pg && (
             <button
               className="threadCount"
@@ -1074,7 +1114,10 @@ function Desk({ pid, me, head, account, conf }) {
             view={v}
             marks={hidden ? [] : marks}
             active={aid}
-            tool={tool}
+            tool={tool.startsWith("ink:") && !ink.template ? "pan" : tool}
+            template={ink.template}
+            strokes={ink.marks(v)}
+            onInk={(m) => ink.add(v, m)}
             onPick={(a) => pick(a.issue_id!, a, n, false)}
             onMark={mark}
             pan={(center) => go({ ...v, center }, n, false)}
@@ -1088,12 +1131,12 @@ function Desk({ pid, me, head, account, conf }) {
                 ? "Progress appears in the file list."
                 : "Select a file in the left panel to start reviewing."}
             </p>
-            {backward.current[n].length > 0 && (
+            {docs.current[n].back.length > 0 && (
               <button
                 className="outline"
                 onClick={() => {
-                  const previous = backward.current[n].pop();
-                  if (previous) go(previous, n, false);
+                  const previous = docs.navigate(n, true);
+                  if (previous) focusFile(previous, n);
                 }}
               >
                 Reopen drawing
@@ -1781,6 +1824,7 @@ function Desk({ pid, me, head, account, conf }) {
               />
             </div>
             <span />
+            {ink.buttons}
             {layout.menu}
             <small className="saved">
               {status === "Saved" && <CloudCheck size={16} />} {status}
@@ -2012,6 +2056,21 @@ function Desk({ pid, me, head, account, conf }) {
                                   {complete(pg) && <Check size={12} />}
                                 </button>
                                 <span />
+                                <button
+                                  className="openAnother"
+                                  title="Open in new file tab"
+                                  aria-label={
+                                    "Open page " + pg.page_no + " in new tab"
+                                  }
+                                  onClick={() => {
+                                    const next = fresh(sid, pg);
+                                    docs.duplicate(side, next);
+                                    focusFile(next, side);
+                                    if (layout.narrow) tree(false);
+                                  }}
+                                >
+                                  <Plus size={15} />
+                                </button>
                                 <small>p. {pg.page_no}</small>
                                 {pg.id === page?.id && internal && (
                                   <Icon
@@ -2045,6 +2104,8 @@ function Desk({ pid, me, head, account, conf }) {
             )}
             {left && layout.grip("width")}
             <main className="center">
+              {ink.panel}
+              {ink.failed}
               <div className="panes">
                 {pane(views[0], 0)}
                 {split && (
@@ -2240,6 +2301,8 @@ function Desk({ pid, me, head, account, conf }) {
               {error}
             </p>
           )}
+          {dialog === "Page markup" && ink.inventory}
+          {dialog === "Export PDF" && ink.exporter}
           {dialog === "Drawing comments" && (
             <div className="drawingThreads">
               <div className="row">

@@ -8,6 +8,8 @@ from fastapi.staticfiles import StaticFiles
 
 import admin
 import design
+import markup
+import portfolio
 from auth import C, User, app, issuer
 from core import (
     Jsonb,
@@ -77,6 +79,17 @@ def file_access(c, p, f, u):
     return file
 
 
+@app.get("/api/portfolio")
+def projects(c=C, user=User):
+    return portfolio.directory(c, user["id"])
+
+
+@app.get("/api/p/{p}/markup/{s}/{f}")
+def annotations(p: UUID, s: UUID, f: UUID, c=C, user=User):
+    need(role_for(c, p, user["id"]) != "eor")
+    return markup.list_marks(c, p, s, f)
+
+
 @app.get("/api/me")
 def me(c=C, user=User):
     return {
@@ -99,7 +112,16 @@ def activity(p: UUID, c=C, user=User):
         p,
         role == "eor",
         user["id"],
-    ) | {"role": role}
+    ) | {
+        "role": role,
+        "markups": 0
+        if role == "eor"
+        else one(
+            c,
+            "select coalesce(sum(version),0) as revision from pdf_markup where project_id=%s",
+            p,
+        )["revision"],
+    }
 
 
 @app.get("/api/p/{p}")
@@ -402,6 +424,8 @@ def execute(c, p, u, role, a, d, rid, user):
             "insert into submission(project_id,id,stage,revision,created_by) values(%s,%s,%s,0,%s)",
             (p, s, require_text(d.get("stage", "90%")), u),
         )
+        if a == "project":
+            portfolio.save(c, p, u, {**d, "lead_id": str(u)}, True)
         if a == "demo":
             if dev:
                 c.execute(
@@ -412,6 +436,15 @@ def execute(c, p, u, role, a, d, rid, user):
                 upload(c, p, u, s, slot, slot + ".pdf", synthetic(slot))
             audit(c, p, u, "demo", submission=s)
         return {"project_id": p}
+    if a in ("markup", "markup_visibility"):
+        return markup.update(c, p, u, role, d)
+    if a in ("profile", "milestone"):
+        need(pm)
+        if a == "profile":
+            portfolio.save(c, p, u, d)
+        else:
+            portfolio.milestone(c, p, u, d)
+        return
     if a == "sampleIssues":
         need(
             pm
@@ -649,6 +682,7 @@ def execute(c, p, u, role, a, d, rid, user):
 
 
 @app.get("/")
+@app.get("/projects")
 @app.get("/projects/{p}")
 @app.get("/projects/{p}/design")
 @app.get("/projects/{p}/comments")

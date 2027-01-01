@@ -19,6 +19,10 @@
 - [x] Two Chrome accounts tested user creation, role changes, closing and reopening workspaces and drawings, split persistence and side swaps, whole-sheet, CAD and review comments, quoted replies, preview and automatic refresh.
 - [x] PostgreSQL tests cover account access checks, stale edits, session revocation, password reset, disabled sign-in, removal, admin promotion, cross-thread quote rejection and consultant privacy.
 
+- [x] Project portfolio, milestone history, WBS and description search, role-based field visibility and stale edit rejection.
+- [x] Independent same-file PDF tabs, freehand, callout, revision cloud, electrical symbol, CAD placement, undo and redo, rotated text, saved markup and original, complete and single-page downloads.
+- [x] PostgreSQL tests for invalid page references, invalid geometry, retry deduplication, author and PM access, version conflicts and consultant isolation.
+
 ## Pilot limitations
 
 - The importer recognizes a Legend row or the combined Reviewer Functional Area and Action Codes footer. Historical imports preserve source fields without inferring drawing positions. A supplied workbook passed local preview and an in-memory template growth check. Print fidelity, branding, formulas and other workbook variants still need owner review.

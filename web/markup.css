@@ -1,0 +1,146 @@
+.inkPanel {
+  background: white;
+  flex: none;
+  border-bottom: 1px solid #cbd9eb;
+}
+.inkRow,
+.inkScroll {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.inkRow {
+  padding: 5px 9px;
+}
+.inkScroll,
+.inkRow.controls {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.inkRow.controls {
+  background: #f7faff;
+  border-top: 1px solid #e4ecf6;
+}
+.inkRow button,
+.inkRow input,
+.inkRow select {
+  font-size: 12px;
+  padding: 6px;
+  flex: none;
+}
+.inkRow input:not([type="color"]) {
+  width: 160px;
+  padding: 6px 9px;
+}
+.inkRow select {
+  padding-right: 26px;
+  max-width: 180px;
+}
+.inkRow input[type="color"] {
+  height: 29px;
+  padding: 2px;
+  width: 35px;
+  cursor: pointer;
+}
+.inkRow button[aria-pressed="true"],
+.toolbar .inkToggle.on {
+  background: #e7f0ff;
+  color: #1a56ca;
+}
+.inkRow small {
+  font-size: 12px;
+  white-space: nowrap;
+  margin-inline: 6px;
+  color: #476080;
+}
+.inkRow > span {
+  flex: 1;
+}
+.inkPanel .alert {
+  display: block;
+  padding: 5px 10px;
+}
+.inkFailed {
+  background: #fff0ed;
+  color: #99281a;
+  padding: 5px 12px;
+}
+.center:has(.inkPanel) {
+  container-type: inline-size;
+}
+@container (min-width:735px) and (max-width:1100px) {
+  .inkScroll {
+    justify-content: space-between;
+  }
+  .inkScroll button {
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px;
+    font-size: 11.5px;
+  }
+}
+@container (max-width:734px) {
+  .inkScroll button:not([aria-pressed="true"]) span {
+    display: none;
+  }
+  .inkScroll button {
+    padding-inline: 8px;
+  }
+}
+@container (max-width:635px) {
+  .inkRow small {
+    display: none;
+  }
+}
+@media (max-width: 1500px) {
+  .toolbar .inkToggle span {
+    display: none;
+  }
+}
+.dual .toolbar .inkToggle span {
+  display: none;
+}
+@media (max-width: 640px) {
+  .review {
+    --tools: 90px;
+  }
+  .review .toolbar {
+    flex-wrap: wrap;
+    align-content: center;
+    justify-content: space-between;
+    overflow: visible;
+    gap: 1px;
+  }
+  .review .toolbar > .reviewTools {
+    order: 1;
+    flex: 0 0 100%;
+    border: 0;
+    border-top: 1px solid var(--line);
+    padding: 3px 0;
+    scrollbar-width: none;
+  }
+  .review .toolbar > span {
+    display: none;
+  }
+  .review .toolbar > .icon,
+  .review .toolbar > button,
+  .review .toolbar summary {
+    padding-inline: 5px;
+  }
+  .review .toolbar .inkToggle span {
+    display: inline;
+  }
+  .review .toolbar .layoutMenu > div {
+    top: calc(var(--head) + 42px);
+  }
+  .inkScroll {
+    scrollbar-width: none;
+  }
+}
+@media (max-width: 365px) {
+  .review .toolbar .inkToggle span {
+    display: none;
+  }
+}

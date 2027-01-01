@@ -17,6 +17,7 @@ async function login(name) {
   await p.goto(url);
   await p.getByLabel("Username").fill(name);
   await click("Sign in");
+  await click("North Basin Station");
   await p.locator(".thread h2").waitFor();
 }
 try {

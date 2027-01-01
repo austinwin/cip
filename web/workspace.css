@@ -629,3 +629,45 @@ body .logHeading .addComment {
     display: none;
   }
 }
+.tab .fileTabs {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+  min-width: 75px;
+}
+.fileTabs > div {
+  display: flex;
+  align-items: center;
+  background: #f1f4f9;
+  border-radius: 6px;
+}
+.fileTabs > div:has([aria-pressed="true"]) {
+  background: #e4efff;
+  box-shadow: inset 0 -2px #205ada;
+}
+.fileTabs button {
+  font-size: 12px;
+  padding: 7px;
+}
+.fileTabs button[aria-pressed="true"] {
+  color: var(--blue);
+}
+.tab:has(.fileTabs) > :is(strong, span, svg, small) {
+  display: none;
+}
+.tab:has(.fileTabs) {
+  padding: 0 6px;
+  gap: 2px;
+}
+.tab > button {
+  padding: 5px;
+}
+.page .openAnother {
+  padding: 4px;
+  opacity: 0;
+}
+.page:is(:hover, :focus-within) .openAnother {
+  opacity: 1;
+}

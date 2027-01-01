@@ -20,6 +20,14 @@ Open [localhost](http://127.0.0.1:8000). Use **pm**, **reviewer**, **eor** or **
 
 To erase **only the disposable local development installation**, run `docker compose -p reviewdesk-dev down -v` and repeat setup. Omit `-v` to retain all data.
 
+## Project portfolio
+
+After sign-in, **Projects** lists the projects available to you. Search by title, description, WBS number, fund or manager. Filter by stage and sort by title, WBS, budget or open comments. Totals follow the visible rows. The budget total includes recorded USD amounts only. Click a row to open Review. Use the ReviewDesk logo or **All projects** in the project selector to return.
+
+[Portfolio](docs/portfolio.png) · [Milestone history](docs/timeline.png)
+
+Open **Details** to see project information and a timeline of submissions and milestones. Project managers can edit the project, select a lead from the active project managers, and record historical milestones with dates and notes. Saving a milestone adds a permanent event. The stage follows the latest submission unless a project manager sets a portfolio stage. Consultants see released or assigned submission activity and their own open count. Funding, description, manager assignments and custom milestone notes are internal.
+
 ## Arrange the workspace
 
 Close **Review**, **Design** or **Comments log** with its ×. Use **+** in the tab strip to reopen a workspace or choose **Reset tabs**. Closing Design keeps its unfinished edits in the current browser tab. Save before leaving the browser. Tabs, panel sizes and splits are remembered per project and user. Following an issue link opens Review directly.
@@ -29,6 +37,18 @@ On screens at least 840 pixels wide, use **Split tabs** beside **+** to choose a
 [Review and Design side by side](docs/split.png)
 
 Drag the divider beside a panel to resize it. Keyboard users can focus a divider and press the arrow keys. Double-click a divider or press Home to reset its size. Use **Layout** to reopen a panel, swap sides, put the issue register above the drawings, or focus on the canvas. **Reset layout** restores the default arrangement for the current screen size. Review and Design remember their own panel settings in this browser, separately for each user and project. On smaller screens the side panels open one at a time.
+
+Use **Duplicate file tab** beside a PDF sheet to keep multiple views of the same document open, or use the plus beside any page in Documents. Each tab has its own position, zoom, rotation and navigation history. Each side of a split has its own tabs. Use the curved arrow to reopen a closed tab. Multiple open PDF views survive a reload within the same browser session. Back/forward history and closed tabs last until the workspace is unloaded.
+
+## Mark up a PDF
+
+![Review markup](docs/markup.png)
+
+Open a sheet and choose **Markup**. Project managers and reviewers can draw freehand, highlight, place a text note, drag a callout from its target, add lines, arrows, rectangles, ellipses and revision clouds, and label dimensions. Enter the dimension and units yourself. Dimensions on a PDF are labels and have no scale calibration.
+
+Choose **Symbol** for an electrical component, or **CAD drawing** to select a saved Design sheet and drag a box for its placement. This inserts a snapshot of the saved version, so subsequent design edits leave the markup unchanged. Choose a color and stroke width. Use **Marks** to review authors and remove annotations. Reviewers can remove their own marks. Project managers can remove any. Undo and redo operate on the current page. Markup is stored against the project, submission, file and physical page, including on already sealed submissions. Internal viewers can see markup. Consultants do not receive this layer.
+
+Use **Export PDF** for the unchanged upload, a marked copy of the entire file, or just the current sheet. You can include numbered non-draft locations. This export contains no discussion transcript. The browser draws a transparent image of the markup over the original page content, preserving the original PDF text and vectors. The added layer has a maximum long edge of 4,096 pixels and is not editable as native PDF annotations. Keep the original for signatures. Check the copy before sharing. Large exports need enough browser memory for the entire PDF.
 
 ## Accounts and roles
 
@@ -133,6 +153,7 @@ node tests/excel.mjs
 node tests/design.mjs
 node tests/spatial.mjs
 node tests/collaboration.mjs
+node tests/portfolio.mjs
 ```
 
 For native serving use a third fresh database, set `DATABASE_URL` and `REVIEW_DEV=1`, run `python core.py`, then run `uvicorn main:app --port 8517` and `python worker.py` in separate terminals with the same environment.

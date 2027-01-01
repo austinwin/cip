@@ -612,3 +612,106 @@ def test_administration_and_discussion(service):
     team = login("teamuser", "Replacement-2027")
     assert team.get(path).status_code == 200
     assert state(team)["role"] == "pm"
+
+
+def test_portfolio_and_markups(service):
+    app, run, synthetic = service
+
+    def login(name):
+        c = TestClient(app, headers={"X-Review": "1"})
+        assert c.post(
+            "/api/login", json={"name": name, "password": "local-review"}
+        ).is_success
+        return c
+
+    pm, reviewer, viewer, external = map(login, ("pm", "reviewer", "viewer", "eor"))
+
+    def command(client, action, status=200, rid=None, **args):
+        response = client.post(
+            "/api/command",
+            json=dict(action=action, request_id=rid or str(uuid4()), **args),
+        )
+        assert response.status_code == status, response.text[:300]
+        return response.json()
+
+    p = command(
+        pm,
+        "project",
+        title="Drain renewal",
+        wbs="W-101",
+        description="Two pumps",
+        budget="950000.50",
+        fund="Water",
+    )["project_id"]
+    root = "/api/p/" + p
+
+    def entry(client):
+        return next(
+            (x for x in client.get("/api/portfolio").json() if x["id"] == p), None
+        )
+
+    assert not entry(viewer)
+    for name in ["viewer", "reviewer", "eor"]:
+        command(pm, "member", project_id=p, role=name, name=name)
+    profile = entry(pm)
+    assert profile["wbs"] == "W-101" and profile["budget"] == "950000.50"
+    assert entry(external)["description"] is None and entry(external)["budget"] is None
+    edit = dict(
+        project_id=p,
+        profile_version=profile["profile_version"],
+        title="Drain facility",
+        wbs="W-101",
+        fund="Water",
+        budget="12400",
+        portfolio_stage="Planning",
+    )
+    command(viewer, "profile", 403, **edit)
+    command(pm, "profile", 422, **{**edit, "budget": "-10"})
+    command(pm, "profile", **edit)
+    command(pm, "profile", 409, **edit)
+    assert entry(reviewer)["portfolio_stage"] == "Planning"
+    milestone = dict(
+        project_id=p, date="2024-04-04", title="Survey", note="Walked the site"
+    )
+    command(reviewer, "milestone", 403, **milestone)
+    command(pm, "milestone", **milestone)
+    assert entry(pm)["milestones"][0]["date"] == "2024-04-04"
+    assert entry(external)["milestones"] is None
+    s = pm.get(root).json()["submissions"][0]["id"]
+    upload = pm.post(
+        root + "/upload",
+        data={"submission_id": s, "slot": "Plans", "request_id": str(uuid4())},
+        files={"file": ("plans.pdf", synthetic("Drawings"))},
+    )
+    assert upload.is_success
+    f = upload.json()["file"]
+    assert run()
+    pg = pm.get(root).json()["pages"][0]["id"]
+    url = root + "/markup/" + s + "/" + f
+    mark = dict(project_id=p, submission_id=s, file_id=f, page_id=pg)
+    ink = dict(
+        kind="pen", points=[[80, 80], [200, 90]], size=2, color="#aa2222", rotation=90
+    )
+    for c in (viewer, external):
+        command(c, "markup", 403, **mark, geometry=ink)
+    assert external.get(url).status_code == 403
+    command(pm, "markup", 422, **mark, geometry={**ink, "points": [[-9999, 0]]})
+    command(pm, "markup", 422, **{**mark, "file_id": str(uuid4())}, geometry=ink)
+    command(
+        pm,
+        "markup",
+        409,
+        **mark,
+        geometry={**ink, "kind": "cad", "design_id": str(uuid4()), "design_version": 1},
+    )
+    rid = str(uuid4())
+    a = command(pm, "markup", rid=rid, **mark, geometry=ink)
+    assert command(pm, "markup", rid=rid, **mark, geometry=ink) == a
+    assert viewer.get(url).json()[0]["geometry"]["points"] == ink["points"]
+    change = dict(project_id=p, id=a["id"], version=1, removed=True)
+    command(reviewer, "markup_visibility", 409, **change)
+    command(pm, "markup_visibility", **change)
+    assert not viewer.get(url).json()
+    command(pm, "markup_visibility", 409, **change)
+    command(pm, "markup_visibility", **{**change, "removed": False, "version": 2})
+    assert viewer.get(url).json()[0]["version"] == 3
