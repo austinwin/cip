@@ -165,6 +165,23 @@ def workspace(p: UUID, c=C, user=User):
         ii,
         ids,
     )
+    # Anchors are immutable. Project the latest authorized location onto each
+    # visible marker, including moves made before an issue was published.
+    moved = {
+        m["marker"]: m["points"]
+        for m in rows(
+            c,
+            """select distinct on (changes->>'marker') changes->>'marker' marker,
+                   changes->'points' points from review_event
+               where project_id=%s and issue_id=any(%s::uuid[]) and action='move'
+               order by changes->>'marker',event_version desc""",
+            p,
+            ii,
+        )
+    }
+    for anchor in anchors:
+        if str(anchor["id"]) in moved:
+            anchor["geometry"]["points"] = moved[str(anchor["id"])]
     events = rows(
         c,
         """select e.*,a.display_name from review_event e join app_user a on a.id=actor_id where project_id=%s and issue_id=any(%s::uuid[]) and (not %s or visibility='shared') order by recorded_at,event_version""",

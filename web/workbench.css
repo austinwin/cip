@@ -1,0 +1,820 @@
+/* Project chrome and ribbon */
+body:has(.projectHeader) {
+  --head: 46px;
+  --gutter: 13px;
+  --blue: #0966b7;
+  --wash: #e2f1ff;
+  --line: #d2dbe4;
+}
+.projectHeader {
+  background: #f7f9fc;
+  padding: 0 12px;
+  gap: 5px;
+  border-top: 3px solid #155e98;
+}
+.projectHeader .brand {
+  font-size: 16px;
+  gap: 6px;
+  letter-spacing: -0.5px;
+}
+.projectHeader .brand svg {
+  width: 25px;
+  height: 25px;
+}
+.projectHeader .profile div {
+  display: none;
+}
+.projectHeader .profile i {
+  width: 27px;
+  height: 27px;
+  font-size: 11px;
+}
+.projectHeader :is(.profile, .icon) {
+  padding: 5px;
+}
+.projectHeader .divider {
+  margin: 0 3px;
+}
+.projectHeader nav {
+  height: 100%;
+  scrollbar-width: none;
+  gap: 1px;
+}
+.projectHeader nav button {
+  font-size: 12px;
+  padding-inline: 9px;
+}
+.projectHeader .tabPair[data-visible="true"] {
+  background: white;
+  box-shadow: inset 0 -2px #1676bd;
+}
+.projectHeader .tabPair button[aria-pressed="true"]:after {
+  display: none;
+}
+.projectHeader .stage,
+.projectHeader select {
+  font-size: 12px;
+  padding-block: 5px;
+}
+.projectHeader select {
+  max-width: 175px;
+}
+@media (max-width: 1380px) {
+  .projectHeader nav > button {
+    font-size: 0;
+    gap: 0;
+    padding: 7px;
+  }
+  .projectHeader nav > button svg {
+    display: block;
+  }
+  .projectHeader .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 1140px) {
+  body:has(.projectHeader) {
+    --head: 79px;
+  }
+  .projectHeader:has(nav) {
+    padding-top: 3px;
+  }
+  .projectHeader nav {
+    height: 35px;
+    margin: 0;
+  }
+  .projectHeader .brand {
+    font-size: 15px;
+    gap: 6px;
+  }
+  .projectHeader nav > button {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+@media (max-width: 760px) {
+  .projectHeader .brand,
+  .projectHeader nav > button {
+    font-size: 0;
+    gap: 0;
+  }
+  .projectHeader nav > button svg {
+    display: block;
+  }
+  .projectHeader .projectSelect {
+    flex: 1;
+    min-width: 0;
+  }
+  .projectHeader select {
+    max-width: 100%;
+  }
+  .projectHeader .divider,
+  .projectHeader .stage {
+    display: none;
+  }
+}
+.review[data-pane] {
+  height: calc(100dvh - var(--head));
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  min-width: 0;
+  position: relative;
+}
+.ribbon,
+.ribbonGroup,
+.ribbonEnd,
+.dockTitle,
+.dockMenu summary,
+.dockTabs,
+.dockTabs > div,
+.submissionTools {
+  display: flex;
+  align-items: center;
+}
+.ribbon {
+  flex: none;
+  position: relative;
+  background: #fff;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #b3c1cf;
+  padding: 5px 8px;
+  gap: 5px;
+  z-index: 6;
+}
+.ribbonGroup {
+  position: relative;
+  gap: 2px;
+  padding: 0 8px 16px 3px;
+  border-right: 1px solid #d3dce7;
+}
+.ribbonGroup:after {
+  content: attr(data-caption);
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 5px;
+  text-align: center;
+  font-size: 10.5px;
+  letter-spacing: 0.15px;
+  color: #60728a;
+}
+.ribbon button,
+.dockMenu summary,
+.dockTitle button {
+  font-size: 12px;
+  font-weight: 520;
+  border-radius: 3px;
+  min-height: 27px;
+  gap: 5px;
+  padding: 6px;
+  color: #263e57;
+}
+.ribbon button svg,
+.dockMenu summary svg {
+  width: 17px;
+  height: 17px;
+}
+.ribbon button.on,
+.ribbon button[aria-pressed="true"],
+.dockMenu[open] summary {
+  box-shadow: inset 0 0 0 1px #96c7ef;
+  background: #e1f1ff;
+  color: #075d9b;
+}
+.ribbon button:hover:not(:disabled),
+.dockTitle button:hover,
+.dockMenu summary:hover {
+  background: #ecf5ff;
+  color: #075da5;
+}
+.ribbonEnd {
+  gap: 4px;
+  margin-left: auto;
+}
+.ribbon .primary {
+  background: #0969b6;
+  color: white;
+  padding: 7px 11px;
+}
+.ribbon .primary:hover:not(:disabled) {
+  background: #075493;
+  color: white;
+}
+.ribbon .saved {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #49667a;
+}
+.ribbon[data-collapsed="true"] {
+  padding: 1px 7px;
+  background: #f3f6fa;
+}
+.ribbon[data-collapsed="true"] .ribbonGroup,
+.ribbon[data-collapsed="true"] .ribbonEnd > :not(.saved) {
+  display: none;
+}
+.ribbon[data-collapsed="true"] .fold {
+  order: -1;
+  padding-block: 2px;
+}
+.ribbon .fold {
+  padding-inline: 4px;
+}
+@container (max-width:1330px) {
+  .ribbonGroup .named span,
+  .ribbon .saved {
+    display: none;
+  }
+  .ribbonGroup {
+    padding-inline: 2px 6px;
+  }
+}
+@container (max-width:1060px) {
+  .ribbon button:not(.primary),
+  .ribbon .dockMenu summary {
+    padding-inline: 4px;
+  }
+  .ribbon button span,
+  .ribbon summary span {
+    display: none;
+  }
+  .ribbon .primary {
+    padding: 5px;
+  }
+  .ribbonGroup,
+  .ribbonEnd {
+    gap: 0;
+  }
+}
+@container (max-width:820px) {
+  .ribbonGroup {
+    padding: 0 4px 0 0;
+  }
+  .ribbonGroup:after {
+    display: none;
+  }
+  .ribbon {
+    gap: 3px;
+    padding: 3px 5px;
+  }
+  .ribbon button,
+  .ribbon .dockMenu summary {
+    min-height: 28px;
+    padding: 4px;
+  }
+}
+@container (max-width:515px) {
+  .ribbonGroup {
+    border: 0;
+    padding: 0;
+  }
+  .ribbon {
+    justify-content: space-between;
+  }
+  .ribbonEnd {
+    margin-left: 0;
+  }
+}
+.toolHint {
+  position: fixed;
+  z-index: 500;
+  max-width: min(300px, 90vw);
+  pointer-events: none;
+  padding: 6px 10px;
+  background: #162f49;
+  color: white;
+  font-size: 12px;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px #14253726;
+  overflow-wrap: anywhere;
+}
+
+/* Resizable docking surfaces */
+.review .work.bench {
+  flex: 1;
+  height: auto;
+  position: relative;
+  min-height: 0;
+  background: #c2cedb;
+  --gutter: 13px;
+}
+.drawingColumn,
+.dockBody,
+.dockContent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.dock {
+  display: flex;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  background: white;
+}
+.dock:is(.bottom, .top) {
+  flex-direction: column;
+  max-height: 42%;
+}
+.dock:is(.left, .top) > .dockGrip {
+  order: 2;
+}
+.dockGrip {
+  flex: 0 0 5px;
+  background: #e1e8f0;
+  cursor: col-resize;
+  touch-action: none;
+  border-inline: 1px solid #ced8e1;
+}
+.dock:is(.bottom, .top) .dockGrip {
+  cursor: row-resize;
+  border-inline: 0;
+  border-block: 1px solid #ced8e1;
+}
+.dockGrip:is(:active, :hover, :focus-visible) {
+  background: #4d9cd9;
+}
+.dockTitle {
+  gap: 5px;
+  padding: 2px 6px;
+  min-height: 32px;
+  flex: none;
+  background: #f5f8fc;
+  box-shadow: inset 0 -1px var(--line);
+  color: #243f59;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.dockTitle:active {
+  cursor: grabbing;
+}
+.dockTitle strong {
+  font-size: 12px;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dockTitle :is(button, summary) {
+  padding: 4px;
+  min-height: 24px;
+}
+.dockTitle .dragHandle {
+  color: #708397;
+}
+.dock:focus-within .dockTitle {
+  background: #e1f0fd;
+  color: #125783;
+}
+.dockMenu {
+  display: block;
+  position: relative;
+}
+.dockMenu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.dockMenu summary::-webkit-details-marker {
+  display: none;
+}
+.dockMenu > div {
+  position: fixed;
+  z-index: 50;
+  left: var(--menu-x);
+  top: var(--menu-y);
+  width: 200px;
+  background: white;
+  box-shadow: 0 6px 22px #0c2c5030;
+  border: 1px solid #b6c6d8;
+  border-radius: 5px;
+  padding: 6px;
+  max-height: 90dvh;
+  overflow: auto;
+}
+.dockMenu > div > b {
+  display: block;
+  font-size: 11px;
+  color: #62768c;
+  padding: 4px 8px;
+}
+.dockMenu > div button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 9px;
+  padding: 6px 8px;
+  min-height: 31px;
+}
+.dockMenu > div button svg:nth-child(2) {
+  margin-left: auto;
+}
+.dockMenu hr {
+  margin: 4px;
+}
+.dockContent {
+  overflow: hidden;
+  container-type: inline-size;
+}
+.dockTabs {
+  flex-wrap: wrap;
+  gap: 2px;
+  border-top: 1px solid var(--line);
+  background: #eff3f8;
+}
+.dockTabs button {
+  padding: 5px 4px;
+  font-size: 11px;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 0;
+}
+.dockTabs button:last-child {
+  cursor: pointer;
+}
+.dockTabs .chosen {
+  background: white;
+  box-shadow: inset 0 -2px var(--blue);
+}
+.dockTabs .chosen button {
+  color: #135d97;
+}
+.benchList {
+  padding: 5px;
+  overflow: auto;
+}
+.benchList b {
+  display: block;
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.benchList button {
+  display: flex;
+  justify-content: start;
+  text-align: left;
+  width: 100%;
+  font-size: 12px;
+  white-space: normal;
+}
+.benchList small {
+  font-size: 11px;
+}
+.dropGuide {
+  position: absolute;
+  inset: 0;
+  background: #14355815;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+.dropGuide > * {
+  background: #143557;
+  color: white;
+  padding: 9px 15px;
+  border-radius: 4px;
+  box-shadow: 0 2px 12px #16355730;
+  position: absolute;
+  font-size: 12px;
+}
+.dropGuide .left {
+  left: 2%;
+}
+.dropGuide .right {
+  right: 2%;
+}
+.dropGuide .top {
+  top: 4%;
+}
+.dropGuide .bottom {
+  bottom: 4%;
+}
+.dropGuide .target {
+  background: #0969b6;
+  outline: 3px solid #91cdfa;
+  transform: scale(1.08);
+}
+.bench.compact .dock:is(.left, .right) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(340px, 94%);
+  z-index: 4;
+  box-shadow: 0 2px 15px #152f4940;
+}
+.bench.compact .left {
+  left: 0;
+}
+.bench.compact .right {
+  right: 0;
+}
+.bench.compact .dock:is(.left, .right) .dockGrip {
+  display: none;
+}
+
+/* Dense, readable documents and register */
+body .review .bench .dockContent aside:is(.thread, .files) {
+  position: static;
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  border: 0;
+  background: white;
+  box-shadow: none;
+  min-height: 0;
+  font-size: 13px;
+}
+.bench .dockContent :is(button, input, select, textarea) {
+  font-size: 12px;
+  border-radius: 3px;
+}
+.submissionTools {
+  margin: 10px 10px 7px;
+  gap: 4px;
+}
+.submissionTools select {
+  flex: 1;
+  min-width: 0;
+  padding-block: 6px;
+}
+.bench .files > .find,
+.bench .files > .outline,
+.bench .progress,
+.bench .files p {
+  margin-inline: 10px;
+  margin-bottom: 8px;
+}
+.bench .files > .find {
+  height: 30px;
+}
+.bench .files .progress {
+  flex: none;
+}
+.bench .files > .scroll {
+  border-top: 1px solid var(--line);
+}
+.bench .file,
+.bench .page {
+  padding: 5px 8px;
+  min-height: 31px;
+  gap: 4px;
+  border-radius: 0;
+}
+.bench .page img {
+  height: 29px;
+  width: 35px;
+}
+.bench .page button {
+  padding: 3px;
+  min-width: 0;
+}
+.bench .page button b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bench .page .openAnother {
+  opacity: 0.85;
+  flex: none;
+}
+.bench .detail {
+  padding: 12px;
+}
+.bench .detail h2 {
+  font-size: 18px;
+}
+.bench .detail h3 {
+  font-size: 14px;
+  margin: 10px 0 4px;
+}
+.bench .detail p {
+  font-size: 13px;
+}
+.bench .detail .location {
+  padding: 6px;
+}
+.bench .thread .composer {
+  padding: 9px;
+}
+.bench .tab,
+.bench .foot {
+  font-size: 12px;
+  height: 32px;
+  border: 0;
+  box-shadow: inset 0 -1px var(--line);
+  background: #f1f5fa;
+  scrollbar-width: none;
+}
+.bench .tab .fileTabs {
+  gap: 1px;
+  height: 100%;
+  scrollbar-width: none;
+}
+.bench .fileTabs > div {
+  background: transparent;
+  border-radius: 0;
+  flex: none;
+  border-right: 1px solid #c7d3e1;
+}
+.bench .fileTabs > div:has([aria-pressed="true"]) {
+  background: white;
+  box-shadow: inset 0 2px #1476bb;
+}
+.bench .fileTabs button {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.bench .foot {
+  background: white;
+  border-top: 1px solid var(--line);
+}
+.bench .foot button {
+  font-size: 12px;
+  padding: 4px;
+}
+.bench .surface {
+  background: #e2e8ef;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.bench .paper {
+  box-shadow:
+    0 0 0 1px #afbccc,
+    0 2px 9px #29465a1f;
+}
+.bench .register {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.bench .register > .row {
+  height: 32px;
+  flex: none;
+  padding: 0 8px;
+}
+.bench .register select {
+  padding-block: 3px;
+  max-width: 60%;
+}
+.bench .register .grid {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+}
+.bench .register :is(th, td) {
+  height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.bench .register .badge {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.bench .register tr.sel {
+  box-shadow: inset 3px 0 var(--blue);
+}
+@container (max-width:530px) {
+  .bench .register thead {
+    display: none;
+  }
+  .bench .register tbody,
+  .bench .register table {
+    display: block;
+  }
+  .bench .register tr {
+    display: grid;
+    grid-template-columns: 46px 1fr;
+    align-items: center;
+    padding: 7px;
+    border-top: 1px solid var(--line);
+  }
+  .bench .register td {
+    border: 0;
+    width: auto;
+    height: auto;
+    padding: 2px 4px;
+  }
+  .bench .register td:first-child {
+    font-weight: 650;
+    grid-row: span 3;
+    align-self: start;
+  }
+  .bench .register td:nth-child(2) {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+  .bench .register td:nth-child(3) {
+    font-size: 11px;
+    color: var(--muted);
+  }
+}
+.bench .inkScroll,
+.bench .inkRow.controls {
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 2px;
+}
+.bench .inkPanel {
+  max-height: 38%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.bench .inkRow button {
+  padding: 4px;
+  border-radius: 3px;
+}
+
+.ribbon .layoutMenu > div {
+  left: var(--menu-x);
+  right: auto;
+  top: var(--menu-y);
+  padding: 6px;
+  border-radius: 4px;
+  width: 200px;
+}
+.ribbon .layoutMenu > div :is(button, label:has(input)) {
+  font-size: 12px;
+  padding: 5px 8px;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ribbon .layoutMenu summary {
+  font-size: 12px;
+  padding: 5px;
+}
+.ribbon .layoutMenu hr {
+  margin: 4px;
+}
+.bench .surface {
+  scrollbar-width: none;
+  touch-action: none;
+}
+.bench .surface:has(.textLayer) {
+  touch-action: auto;
+}
+.bench .surface::-webkit-scrollbar {
+  display: none;
+}
+.bench .register tr.sel > td:first-child {
+  box-shadow: none;
+}
+@container (max-width:530px) {
+  .bench .register tr {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .bench .register td {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+.bench .dock:is(.bottom, .top) .dockContent:has(.thread, .files) {
+  overflow: auto;
+}
+.bench .dock:is(.bottom, .top) .dockContent aside:is(.thread, .files) {
+  min-height: 390px;
+}
+@media (max-width: 460px) {
+  .projectHeader nav > button {
+    padding-inline: 4px;
+  }
+  .projectHeader nav .tabPair button:first-child {
+    padding-inline: 1px;
+  }
+  .projectHeader nav .tabPair button:last-child {
+    width: 17px;
+  }
+  .projectHeader .tabMenu summary {
+    width: 21px;
+  }
+}
+.bench .register .grid table {
+  min-width: 0;
+}
+@container (max-width:530px) {
+  .bench .register .grid tr td:nth-child(3) {
+    display: block;
+  }
+}
+.projectHeader nav::-webkit-scrollbar,
+.bench .tab::-webkit-scrollbar,
+.bench .fileTabs::-webkit-scrollbar {
+  display: none;
+}

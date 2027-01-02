@@ -91,7 +91,8 @@ import { FileTabs, useDocuments } from "./FileTabs";
 import { useMarkup } from "./Markup";
 import { useTabs } from "./Tabs";
 import "./workspace.css";
-import { useLayout } from "./Layout";
+import "./layout.css";
+import { Tooltips, useWorkbench } from "./Workbench";
 const Design = lazy(() => import("./Design"));
 const Spatial = lazy(() => import("./Spatial"));
 const Exchange = lazy(() => import("./Exchange"));
@@ -483,11 +484,7 @@ function Desk({ pid, me, head, account, conf }) {
   const log = tabs.visible.includes("log"),
     cad = tabs.focus === "cad";
   const showLog = (v: boolean) => tabs.open(v ? "log" : "review");
-  const layout = useLayout(
-    "review-layout:" + me.id + ":" + pid,
-    false,
-    tabs.dual,
-  );
+  const layout = useWorkbench(me.id + ":" + pid, tabs.dual);
   const { left, tree, right, thread, register, table } = layout;
   const [tool, use] = state("pan"),
     [hidden, hide] = state(false),
@@ -668,7 +665,7 @@ function Desk({ pid, me, head, account, conf }) {
       kind: a.kind,
       zoom: focus && a.geometry.scope !== "sheet" ? 1.65 : 1,
       rotation: a.geometry.rotation || 0,
-      focus: a,
+      focus: focus ? a : undefined,
     };
   }
   const view = views[side],
@@ -710,13 +707,14 @@ function Desk({ pid, me, head, account, conf }) {
     const v = docs.navigate(side, back);
     if (v) focusFile(v, side);
   }
-  function turn(delta: number) {
+  function turn(delta: number, n = side) {
+    const page = w?.pages.find((x) => x.id === views[n].page_id);
     const pg = w?.pages.find(
       (x) =>
         x.file_id === page?.file_id &&
         x.page_no === (page?.page_no || 0) + delta,
     );
-    if (pg) go(fresh(sid, pg));
+    if (pg) go(fresh(views[n].submission_id, pg), n);
   }
   function undo() {
     if (draft) edit({ ...draft, anchors: draft.anchors.slice(0, -1) });
@@ -1119,6 +1117,51 @@ function Desk({ pid, me, head, account, conf }) {
             strokes={ink.marks(v)}
             onInk={(m) => ink.add(v, m)}
             onPick={(a) => pick(a.issue_id!, a, n, false)}
+            canMove={(a) =>
+              internal &&
+              !saving &&
+              (!a.id ||
+                (!draft &&
+                  !reply &&
+                  data.issues.some(
+                    (i) =>
+                      i.id === a.issue_id &&
+                      !["closed", "withdrawn"].includes(i.status),
+                  ) &&
+                  !data.events.some((e) => e.evidence_id === a.id)))
+            }
+            onMove={(a, points) => {
+              if (!a.id) {
+                edit({
+                  ...draft,
+                  anchors: draft.anchors.map((x) =>
+                    x.geometry === a.geometry
+                      ? { ...x, geometry: { ...x.geometry, points } }
+                      : x,
+                  ),
+                });
+                return;
+              }
+              const issue = data.issues.find((i) => i.id === a.issue_id)!;
+              void run(
+                {
+                  action: "move",
+                  issue_id: issue.id,
+                  version: issue.version,
+                  anchor_id: a.id,
+                  position: points[0],
+                },
+                () => {
+                  select(issue.id);
+                  quote("");
+                  choose("reply");
+                  match("");
+                  highlight(a.id!);
+                  say("Marker moved");
+                },
+              );
+            }}
+            onZoom={(zoom, center) => go({ ...v, zoom, center }, n, false)}
             onMark={mark}
             pan={(center) => go({ ...v, center }, n, false)}
           />
@@ -1129,7 +1172,7 @@ function Desk({ pid, me, head, account, conf }) {
             <p>
               {pending
                 ? "Progress appears in the file list."
-                : "Select a file in the left panel to start reviewing."}
+                : "Open Documents to choose a file."}
             </p>
             {docs.current[n].back.length > 0 && (
               <button
@@ -1154,10 +1197,14 @@ function Desk({ pid, me, head, account, conf }) {
             <Icon
               title="Previous page"
               icon={ChevronLeft}
-              click={() => turn(-1)}
+              click={() => turn(-1, n)}
             />
             Page {pg.page_no} of {f?.pages}
-            <Icon title="Next page" icon={ChevronRight} click={() => turn(1)} />
+            <Icon
+              title="Next page"
+              icon={ChevronRight}
+              click={() => turn(1, n)}
+            />
             {pg.ocr && "OCR"}
             <span />
             {internal && (
@@ -1669,7 +1716,8 @@ function Desk({ pid, me, head, account, conf }) {
   );
   return (
     <>
-      <header>
+      <Tooltips />
+      <header className="projectHeader">
         {head}
         {nav}
         <span />
@@ -1722,24 +1770,48 @@ function Desk({ pid, me, head, account, conf }) {
           </div>
         )}
         <div className="review" {...tabs.pane("review")}>
-          <div className="toolbar row">
-            <Icon
-              title="Toggle files"
-              active={left}
-              icon={layout.flip ? PanelRight : PanelLeft}
-              click={() => {
-                if (layout.narrow) thread(false);
-                tree(!left);
-              }}
-            />
-            <div className="row reviewTools">
+          <div
+            className="ribbon"
+            role="toolbar"
+            aria-label="Review tools"
+            data-collapsed={layout.collapsed}
+          >
+            <div className="ribbonGroup" data-caption="Workspace">
+              <Icon
+                title="Toggle files"
+                active={left}
+                icon={PanelLeft}
+                click={() => {
+                  if (layout.narrow) thread(false);
+                  tree(!left);
+                }}
+              />
+              <Icon
+                title="Toggle thread"
+                icon={PanelRight}
+                active={right}
+                click={() => {
+                  if (layout.narrow) tree(false);
+                  thread(!right);
+                }}
+              />
+              <Icon
+                title="Toggle issue register"
+                icon={Table2}
+                active={register}
+                click={() => table(!register)}
+              />
+              {layout.menu}
+            </div>
+            <div className="ribbonGroup" data-caption="Navigate">
               <Icon icon={ArrowLeft} title="Back" click={() => history(true)} />
               <Icon
                 icon={ArrowRight}
                 title="Forward"
                 click={() => history(false)}
               />
-              <b className="divider" />
+            </div>
+            <div className="ribbonGroup" data-caption="Review">
               {[
                 ["pan", "Pan", Hand],
                 ["text", "Select text", TextSelect],
@@ -1750,7 +1822,7 @@ function Desk({ pid, me, head, account, conf }) {
                 <Icon
                   key={key}
                   caption={["Pan", "Text", "Pin", "Box", "Arrow"][j]}
-                  disabled={j > 1 && !internal}
+                  disabled={!page || (j > 1 && !internal)}
                   title={title}
                   icon={I}
                   active={tool === key}
@@ -1774,9 +1846,11 @@ function Desk({ pid, me, head, account, conf }) {
                 icon={hidden ? EyeOff : Eye}
                 click={() => hide(!hidden)}
               />
-              <b className="divider" />
+            </div>
+            <div className="ribbonGroup" data-caption="View">
               <Icon
                 title="Zoom out"
+                disabled={!page}
                 icon={Minus}
                 click={() =>
                   go({ ...view, zoom: Math.max(0.5, view.zoom / 1.25) })
@@ -1784,13 +1858,17 @@ function Desk({ pid, me, head, account, conf }) {
               />
               <button
                 title="Fit page"
+                disabled={!page}
                 aria-label="Fit page"
-                onClick={() => go({ ...view, zoom: 1, center: undefined })}
+                onClick={() =>
+                  go({ ...view, zoom: 1, center: undefined, focus: undefined })
+                }
               >
                 {Math.round(view.zoom * 100)}%
               </button>
               <Icon
                 title="Zoom in"
+                disabled={!page}
                 icon={Plus}
                 click={() =>
                   go({ ...view, zoom: Math.min(10, view.zoom * 1.25) })
@@ -1798,6 +1876,7 @@ function Desk({ pid, me, head, account, conf }) {
               />
               <Icon
                 title="Rotate"
+                disabled={!page}
                 icon={RotateCw}
                 click={() =>
                   go({ ...view, rotation: (view.rotation + 90) % 360 })
@@ -1823,286 +1902,71 @@ function Desk({ pid, me, head, account, conf }) {
                 }
               />
             </div>
-            <span />
-            {ink.buttons}
-            {layout.menu}
-            <small className="saved">
-              {status === "Saved" && <CloudCheck size={16} />} {status}
-            </small>
-            <Icon
-              title="Refresh"
-              icon={RefreshCw}
-              click={() =>
-                read()
-                  .then(() => {
-                    fail("");
-                    say("Refreshed");
-                  })
-                  .catch(bad)
-              }
-            />
-            {internal && (
+            {ink.buttons && (
+              <div className="ribbonGroup" data-caption="Annotate">
+                {ink.buttons}
+              </div>
+            )}
+            <div className="ribbonEnd">
+              <small className="saved">
+                {status === "Saved" && <CloudCheck size={16} />} {status}
+              </small>
               <Icon
-                title="New comment"
-                caption="Comment"
-                icon={MessageSquareText}
-                click={() => newComment()}
+                title="Refresh"
+                icon={RefreshCw}
+                click={() =>
+                  read()
+                    .then(() => {
+                      fail("");
+                      say("Refreshed");
+                    })
+                    .catch(bad)
+                }
               />
-            )}
-            {internal && (
-              <button
-                className="primary"
-                aria-label="New issue"
-                title="New issue"
-                disabled={!!draft || !!reply}
-                onClick={() => {
-                  begin();
-                  use("point");
-                }}
-              >
-                <Plus size={16} />
-                <span>New issue</span>
-              </button>
-            )}
-            <Icon
-              title="Toggle thread"
-              icon={layout.flip ? PanelLeft : PanelRight}
-              active={right}
-              click={() => {
-                if (layout.narrow) tree(false);
-                thread(!right);
-              }}
-            />
-          </div>
-          <div className={"work" + layout.classes} style={layout.style}>
-            {left && (
-              <aside className="files">
-                <div className="row">
-                  <FolderOpen size={18} />
-                  <strong>Documents</strong>
-                  <span />
-                  {pm && (
-                    <Icon
-                      title="Upload"
-                      icon={Upload}
-                      click={() => show("Documents")}
-                    />
-                  )}
-                  <div className="dismiss">
-                    <Icon
-                      title="Close documents"
-                      icon={X}
-                      click={() => tree(false)}
-                    />
-                  </div>
-                </div>
-                <select
-                  aria-label="Submission"
-                  value={sid}
-                  onChange={(e) => {
-                    go(fresh(e.target.value));
-                    search("");
-                  }}
-                >
-                  {data.submissions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {sName(s)}
-                    </option>
-                  ))}
-                </select>
-                <div className="find">
-                  <Search size={15} />
-                  <input
-                    ref={input}
-                    placeholder="Find sheet or text"
-                    aria-label="Find sheet or text"
-                    value={query}
-                    onChange={(e) => search(e.target.value)}
-                  />
-                  {!query && <kbd>/</kbd>}
-                  {query && (
-                    <Icon title="Clear" icon={X} click={() => search("")} />
-                  )}
-                </div>
-                {pageCount > 0 && internal && (
-                  <div className="progress">
-                    <div className="row">
-                      Pages reviewed
-                      <span />
-                      <b>
-                        {reviewed} / {pageCount}
-                      </b>
-                    </div>
-                    <progress max={pageCount} value={reviewed} />
-                  </div>
-                )}
-                <div className="scroll">
-                  {query && !hits.length && !pending && (
-                    <p className="noHits">No matching pages</p>
-                  )}
-                  {pending && (
-                    <p className="hint">Indexing · Search incomplete</p>
-                  )}
-                  {canSeed && (
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        run(
-                          {
-                            action: "sampleIssues",
-                            submission_id: data.submissions[0].id,
-                          },
-                          () => location.reload(),
-                        )
-                      }
-                    >
-                      Load issues 18 & 19
-                    </button>
-                  )}
-                  {query
-                    ? hits.map((h) => {
-                        const pg = data.pages.find((x) => x.id === h.id),
-                          f =
-                            files.find((x) => x.id === pg?.file_id) ||
-                            data.files.find((x) => x.id === pg?.file_id);
-                        return (
-                          pg &&
-                          f && (
-                            <button
-                              key={h.id}
-                              className="hit"
-                              onClick={() => {
-                                if (layout.narrow) tree(false);
-                                go(
-                                  fresh(f.submission_id, pg),
-                                  view.page_id && !layout.narrow ? 1 : side,
-                                );
-                              }}
-                            >
-                              {label(pg)} · p. {pg.page_no}
-                              <small>{h.excerpt}</small>
-                            </button>
-                          )
-                        );
-                      })
-                    : files.map((f) => (
-                        <React.Fragment key={f.id}>
-                          <button
-                            className="file"
-                            aria-expanded={open === f.id}
-                            onClick={() => openFile(f)}
-                          >
-                            {open === f.id ? (
-                              <ChevronDown size={14} />
-                            ) : (
-                              <ChevronRight size={14} />
-                            )}
-                            {f.kind === "pdf" ? (
-                              <FileText size={16} />
-                            ) : (
-                              <Box size={16} />
-                            )}
-                            {f.slot}
-                            <span />
-                            <small>{f.pages || ""}</small>
-                          </button>
-                          {f.processing !== "ready" && (
-                            <p>
-                              {f.processing} · {filePages(f.id).length}/
-                              {f.pages || "?"} {f.error}
-                              {pm && f.processing === "failed" && (
-                                <button
-                                  onClick={() =>
-                                    run({ action: "retry", file_id: f.id })
-                                  }
-                                >
-                                  Retry
-                                </button>
-                              )}
-                            </p>
-                          )}
-                          {f.id === open &&
-                            f.processing === "ready" &&
-                            filePages(f.id).map((pg) => (
-                              <div
-                                key={pg.id}
-                                ref={(el) => {
-                                  if (
-                                    el &&
-                                    pg.id === page?.id &&
-                                    el.parentElement?.dataset.last !== pg.id
-                                  ) {
-                                    el.parentElement!.dataset.last = pg.id;
-                                    el.scrollIntoView({ block: "center" });
-                                  }
-                                }}
-                                className={
-                                  "page row " +
-                                  (pg.id === page?.id ? "sel" : "")
-                                }
-                              >
-                                <button
-                                  onClick={() => {
-                                    go(fresh(sid, pg));
-                                    if (layout.narrow) tree(false);
-                                  }}
-                                  title={f.file_name + " · " + pg.printed_label}
-                                >
-                                  <img
-                                    loading="lazy"
-                                    src={base + "/thumb/" + pg.id}
-                                  />
-                                  <b>{label(pg)}</b>
-                                  {complete(pg) && <Check size={12} />}
-                                </button>
-                                <span />
-                                <button
-                                  className="openAnother"
-                                  title="Open in new file tab"
-                                  aria-label={
-                                    "Open page " + pg.page_no + " in new tab"
-                                  }
-                                  onClick={() => {
-                                    const next = fresh(sid, pg);
-                                    docs.duplicate(side, next);
-                                    focusFile(next, side);
-                                    if (layout.narrow) tree(false);
-                                  }}
-                                >
-                                  <Plus size={15} />
-                                </button>
-                                <small>p. {pg.page_no}</small>
-                                {pg.id === page?.id && internal && (
-                                  <Icon
-                                    title="Correct index"
-                                    icon={Pencil}
-                                    click={() => show("Correct index")}
-                                  />
-                                )}
-                              </div>
-                            ))}
-                        </React.Fragment>
-                      ))}
-                  {!files.length && (
-                    <button onClick={() => show("Documents")}>
-                      Manage documents
-                    </button>
-                  )}
-                </div>
+              {internal && (
+                <Icon
+                  title="New comment"
+                  caption="Comment"
+                  icon={MessageSquareText}
+                  click={() => newComment()}
+                />
+              )}
+              {internal && (
                 <button
-                  className="outline"
+                  className="primary"
+                  aria-label="New issue"
+                  title="New issue"
+                  disabled={!!draft || !!reply}
                   onClick={() => {
-                    if (layout.narrow) tree(false);
-                    go({ ...fresh(sid), kind: "map" });
+                    begin();
+                    use("point");
                   }}
                 >
-                  <MapIcon size={16} />
-                  Site map <span />
-                  <ArrowUpRight size={15} />
+                  <Plus size={16} />
+                  <span>New issue</span>
                 </button>
-              </aside>
-            )}
-            {left && layout.grip("width")}
+              )}
+            </div>
+            <button
+              className="fold"
+              aria-expanded={!layout.collapsed}
+              title={layout.collapsed ? "Expand ribbon" : "Collapse ribbon"}
+              aria-label={
+                layout.collapsed ? "Expand ribbon" : "Collapse ribbon"
+              }
+              onClick={layout.collapse}
+            >
+              {layout.collapsed ? (
+                <>
+                  <ChevronDown size={16} />
+                  Tools
+                </>
+              ) : (
+                <ChevronUp size={16} />
+              )}
+            </button>
+          </div>
+          {layout.frame(
             <main className="center">
               {ink.panel}
               {ink.failed}
@@ -2162,105 +2026,358 @@ function Desk({ pid, me, head, account, conf }) {
                   </>
                 )}
               </div>
-              {register && layout.grip("height")}
-              <div className="register">
-                <div className="row">
-                  <button onClick={() => table(!register)}>
-                    <Table2 size={16} />
-                    Issue register <small>{showIssues.length}</small>
-                  </button>
-                  <span />
-                  <select
-                    aria-label="Queue"
-                    value={filter}
-                    onChange={(e) => {
-                      queue(e.target.value);
-                      table(true);
+            </main>,
+            {
+              files: (
+                <aside className="files">
+                  <div className="submissionTools">
+                    <select
+                      aria-label="Submission"
+                      value={sid}
+                      onChange={(e) => {
+                        go(fresh(e.target.value));
+                        search("");
+                      }}
+                    >
+                      {data.submissions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {sName(s)}
+                        </option>
+                      ))}
+                    </select>
+                    {pm && (
+                      <Icon
+                        title="Upload"
+                        icon={Upload}
+                        click={() => show("Documents")}
+                      />
+                    )}
+                  </div>
+                  <div className="find">
+                    <Search size={15} />
+                    <input
+                      ref={input}
+                      placeholder="Find sheet or text"
+                      aria-label="Find sheet or text"
+                      value={query}
+                      onChange={(e) => search(e.target.value)}
+                    />
+                    {!query && <kbd>/</kbd>}
+                    {query && (
+                      <Icon title="Clear" icon={X} click={() => search("")} />
+                    )}
+                  </div>
+                  {pageCount > 0 && internal && (
+                    <div className="progress">
+                      <div className="row">
+                        Pages reviewed
+                        <span />
+                        <b>
+                          {reviewed} / {pageCount}
+                        </b>
+                      </div>
+                      <progress max={pageCount} value={reviewed} />
+                    </div>
+                  )}
+                  <div className="scroll">
+                    {query && !hits.length && !pending && (
+                      <p className="noHits">No matching pages</p>
+                    )}
+                    {pending && (
+                      <p className="hint">Indexing · Search incomplete</p>
+                    )}
+                    {canSeed && (
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          run(
+                            {
+                              action: "sampleIssues",
+                              submission_id: data.submissions[0].id,
+                            },
+                            () => location.reload(),
+                          )
+                        }
+                      >
+                        Load issues 18 & 19
+                      </button>
+                    )}
+                    {query
+                      ? hits.map((h) => {
+                          const pg = data.pages.find((x) => x.id === h.id),
+                            f =
+                              files.find((x) => x.id === pg?.file_id) ||
+                              data.files.find((x) => x.id === pg?.file_id);
+                          return (
+                            pg &&
+                            f && (
+                              <button
+                                key={h.id}
+                                className="hit"
+                                onClick={() => {
+                                  if (layout.narrow) tree(false);
+                                  go(
+                                    fresh(f.submission_id, pg),
+                                    view.page_id && !layout.narrow ? 1 : side,
+                                  );
+                                }}
+                              >
+                                {label(pg)} · p. {pg.page_no}
+                                <small>{h.excerpt}</small>
+                              </button>
+                            )
+                          );
+                        })
+                      : files.map((f) => (
+                          <React.Fragment key={f.id}>
+                            <button
+                              className="file"
+                              aria-expanded={open === f.id}
+                              onClick={() => openFile(f)}
+                            >
+                              {open === f.id ? (
+                                <ChevronDown size={14} />
+                              ) : (
+                                <ChevronRight size={14} />
+                              )}
+                              {f.kind === "pdf" ? (
+                                <FileText size={16} />
+                              ) : (
+                                <Box size={16} />
+                              )}
+                              {f.slot}
+                              <span />
+                              <small>{f.pages || ""}</small>
+                            </button>
+                            {f.processing !== "ready" && (
+                              <p>
+                                {f.processing} · {filePages(f.id).length}/
+                                {f.pages || "?"} {f.error}
+                                {pm && f.processing === "failed" && (
+                                  <button
+                                    onClick={() =>
+                                      run({ action: "retry", file_id: f.id })
+                                    }
+                                  >
+                                    Retry
+                                  </button>
+                                )}
+                              </p>
+                            )}
+                            {f.id === open &&
+                              f.processing === "ready" &&
+                              filePages(f.id).map((pg) => (
+                                <div
+                                  key={pg.id}
+                                  ref={(el) => {
+                                    if (
+                                      el &&
+                                      pg.id === page?.id &&
+                                      el.parentElement?.dataset.last !== pg.id
+                                    ) {
+                                      el.parentElement!.dataset.last = pg.id;
+                                      el.scrollIntoView({ block: "center" });
+                                    }
+                                  }}
+                                  className={
+                                    "page row " +
+                                    (pg.id === page?.id ? "sel" : "")
+                                  }
+                                >
+                                  <button
+                                    onClick={() => {
+                                      go(fresh(sid, pg));
+                                      if (layout.narrow) tree(false);
+                                    }}
+                                    title={
+                                      f.file_name + " · " + pg.printed_label
+                                    }
+                                  >
+                                    <img
+                                      loading="lazy"
+                                      src={base + "/thumb/" + pg.id}
+                                    />
+                                    <b>{label(pg)}</b>
+                                    {complete(pg) && <Check size={12} />}
+                                  </button>
+                                  <span />
+                                  <button
+                                    className="openAnother"
+                                    title="Open in new file tab"
+                                    aria-label={
+                                      "Open page " + pg.page_no + " in new tab"
+                                    }
+                                    onClick={() => {
+                                      const next = fresh(sid, pg);
+                                      docs.duplicate(side, next);
+                                      focusFile(next, side);
+                                      if (layout.narrow) tree(false);
+                                    }}
+                                  >
+                                    <Plus size={15} />
+                                  </button>
+                                  <small>p. {pg.page_no}</small>
+                                  {pg.id === page?.id && internal && (
+                                    <Icon
+                                      title="Correct index"
+                                      icon={Pencil}
+                                      click={() => show("Correct index")}
+                                    />
+                                  )}
+                                </div>
+                              ))}
+                          </React.Fragment>
+                        ))}
+                    {!files.length && (
+                      <button onClick={() => show("Documents")}>
+                        Manage documents
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    className="outline"
+                    onClick={() => {
+                      if (layout.narrow) tree(false);
+                      go({ ...fresh(sid), kind: "map" });
                     }}
                   >
-                    <option value="all">All issues</option>
-                    {Object.entries({ ...badge, unmatched: "Unmatched" }).map(
-                      ([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                  <Icon
-                    title="Open comments log"
-                    icon={ArrowUpRight}
-                    click={() => showLog(true)}
-                  />
-                  <Icon
-                    title="Toggle register"
-                    icon={register ? ChevronDown : ChevronUp}
-                    click={() => table(!register)}
-                  />
-                </div>
-                {register && (
-                  <div className="grid">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>ID</th>
-                          <th>Comment</th>
-                          <th>Assigned to</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {showIssues.map((i) => (
-                          <tr
-                            className={item === i.id ? "sel" : ""}
-                            key={i.id}
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") pick(i.id);
-                            }}
-                            onClick={() => pick(i.id)}
-                          >
-                            <td>#{i.number}</td>
-                            <td title={i.body}>{i.body}</td>
-                            <td>{userName(i.assigned_to)}</td>
-                            <td>
-                              <small className={"badge " + i.status}>
-                                {badge[i.status]}
-                              </small>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {!showIssues.length && <p>No issues in this queue.</p>}
-                  </div>
-                )}
-              </div>
-            </main>
-            {right && layout.grip("detail")}
-            {right && (
-              <aside className="thread">
-                <div className="row">
-                  <MessageSquareText size={18} />
-                  <strong>{draft ? "Draft" : "Issue details"}</strong>
-                  <span />
-                  {current && !draft && <small>v{current.version}</small>}
-                  <div className="dismiss">
+                    <MapIcon size={16} />
+                    Site map <span />
+                    <ArrowUpRight size={15} />
+                  </button>
+                </aside>
+              ),
+              issues: (
+                <div className="register">
+                  <div className="row">
+                    <small>{showIssues.length} issues</small>
+                    <span />
+                    <select
+                      aria-label="Queue"
+                      value={filter}
+                      onChange={(e) => {
+                        queue(e.target.value);
+                        table(true);
+                      }}
+                    >
+                      <option value="all">All issues</option>
+                      {Object.entries({ ...badge, unmatched: "Unmatched" }).map(
+                        ([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ),
+                      )}
+                    </select>
                     <Icon
-                      title="Close details"
-                      icon={X}
-                      click={() => thread(false)}
+                      title="Open comments log"
+                      icon={ArrowUpRight}
+                      click={() => showLog(true)}
                     />
                   </div>
+                  {register && (
+                    <div className="grid">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>ID</th>
+                            <th>Comment</th>
+                            <th>Assigned to</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {showIssues.map((i) => (
+                            <tr
+                              className={item === i.id ? "sel" : ""}
+                              key={i.id}
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") pick(i.id);
+                              }}
+                              onClick={() => pick(i.id)}
+                            >
+                              <td>#{i.number}</td>
+                              <td title={i.body}>{i.body}</td>
+                              <td>{userName(i.assigned_to)}</td>
+                              <td>
+                                <small className={"badge " + i.status}>
+                                  {badge[i.status]}
+                                </small>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {!showIssues.length && <p>No issues in this queue.</p>}
+                    </div>
+                  )}
                 </div>
-                {draft ? (
-                  <div className="scroll detail">{draftForm}</div>
-                ) : (
-                  threadView
-                )}
-              </aside>
-            )}
-          </div>
+              ),
+              details: (
+                <aside className="thread">
+                  {draft ? (
+                    <div className="scroll detail">{draftForm}</div>
+                  ) : (
+                    threadView
+                  )}
+                </aside>
+              ),
+              views: (
+                <div className="benchList">
+                  {docs.groups.slice(0, split ? 2 : 1).map((group, n) => (
+                    <React.Fragment key={n}>
+                      <b>
+                        {split ? (n ? "Right view" : "Left view") : "Drawings"}
+                      </b>
+                      {group.items.map((entry, i) => {
+                        const page = data.pages.find(
+                          (p) => p.id === entry.view.page_id,
+                        );
+                        return (
+                          <button
+                            key={entry.key}
+                            className={n === side && i === group.at ? "on" : ""}
+                            onClick={() => {
+                              docs.update(n, (g) => ({ ...g, at: i }));
+                              focusFile(entry.view, n);
+                            }}
+                          >
+                            <FileText size={15} />
+                            {page
+                              ? label(page)
+                              : entry.view.kind || "Select a file"}{" "}
+                            <small>{Math.round(entry.view.zoom * 100)}%</small>
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
+                </div>
+              ),
+              activity: (
+                <div className="benchList">
+                  {data.events
+                    .slice()
+                    .reverse()
+                    .map((e) => (
+                      <button key={e.id} onClick={() => pick(e.issue_id)}>
+                        <strong>
+                          #
+                          {data.issues.find((i) => i.id === e.issue_id)?.number}
+                        </strong>
+                        <div>
+                          {e.display_name} · {e.action}
+                          <br />
+                          <small>{timestamp(e.recorded_at)}</small>
+                        </div>
+                      </button>
+                    ))}
+                  {!data.events.length && <p>No review activity yet.</p>}
+                </div>
+              ),
+            },
+          )}
         </div>
         <div {...tabs.pane("log")}>
           <Comments

@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import { CopyPlus, X, RotateCcw } from "lucide-react";
+import { Plus, X, RotateCcw } from "lucide-react";
 import { uid, label, type View, type Workspace } from "./types";
 type Instance = { key: string; view: View; back: View[]; next: View[] };
 type Group = { at: number; items: Instance[]; closed: Instance[] };
@@ -26,15 +26,18 @@ export function useDocuments(storage: string) {
           if (!tab) continue;
           const valid = tab.views.filter(
             (x: View) =>
-              data.files.some(
+              x.kind === "map" ||
+              (data.files.some(
                 (f) =>
                   f.id === x.file_id && f.submission_id === x.submission_id,
               ) &&
-              data.pages.some(
-                (p) => p.id === x.page_id && p.file_id === x.file_id,
-              ),
+                (x.kind === "glb" ||
+                  x.kind === "model" ||
+                  data.pages.some(
+                    (p) => p.id === x.page_id && p.file_id === x.file_id,
+                  ))),
           );
-          if (valid.length > 1)
+          if (valid.length > 0)
             next[n] = {
               ...g,
               at: Math.max(0, valid.indexOf(tab.views[tab.at])),
@@ -156,7 +159,7 @@ export function FileTabs({
   }
   return (
     <>
-      {group.items.length > 1 && (
+      {(active.view.file_id || active.view.kind || group.items.length > 1) && (
         <div className="fileTabs" ref={ref}>
           {group.items.map(({ key, view }, i) => {
             const page = data.pages.find((x) => x.id === view.page_id),
@@ -167,7 +170,7 @@ export function FileTabs({
               );
             const name = page
               ? label(page) + " · p. " + page.page_no
-              : file?.slot || "View";
+              : file?.slot || (view.kind === "map" ? "Site map" : "View");
             return (
               <div key={key}>
                 <button
@@ -177,12 +180,15 @@ export function FileTabs({
                 >
                   {name}
                 </button>
-                <button
-                  aria-label={"Close file tab " + (i + 1)}
-                  onClick={() => close(i)}
-                >
-                  <X size={13} />
-                </button>
+                {group.items.length > 1 && (
+                  <button
+                    title={"Close file tab " + (i + 1)}
+                    aria-label={"Close file tab " + (i + 1)}
+                    onClick={() => close(i)}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             );
           })}
@@ -205,7 +211,7 @@ export function FileTabs({
           <RotateCcw size={15} />
         </button>
       )}
-      {active.view.page_id && (
+      {(active.view.file_id || active.view.kind) && (
         <button
           className="blue"
           aria-label="Duplicate file tab"
@@ -215,7 +221,7 @@ export function FileTabs({
             focus(active.view);
           }}
         >
-          <CopyPlus size={16} />
+          <Plus size={16} />
         </button>
       )}
     </>

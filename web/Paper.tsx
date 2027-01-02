@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, useMemo } from "react";
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -23,6 +23,9 @@ type Props = {
   onInk: (m: Ink) => void;
   onMark: (a: Anchor) => void;
   onPick: (a: Anchor) => void;
+  onZoom: (zoom: number, center: Point) => void;
+  canMove: (a: Anchor) => boolean;
+  onMove: (a: Anchor, points: Point[]) => void;
   active?: string;
   pan: (p: Point) => void;
   side: number;
@@ -75,6 +78,9 @@ export default function Paper({
   onInk,
   onMark,
   onPick,
+  onZoom,
+  canMove,
+  onMove,
   active,
   pan,
   side,
@@ -86,6 +92,16 @@ export default function Paper({
     [doc, loaded] = useState<PDFDocumentProxy>(),
     [pdf, opened] = useState<PDFPageProxy>(),
     [error, fail] = useState("");
+  const [moving, drag] = useState<{ key: string; points: Point[] }>();
+  const held = useRef<{
+    x: number;
+    y: number;
+    pointer: number;
+    key: string;
+    points: Point[];
+    changed?: Point[];
+    anchor: Anchor;
+  } | null>(null);
   const start = useRef<any>(null),
     [preview, draw] = useState<Point[]>([]);
   useEffect(() => {
@@ -112,6 +128,8 @@ export default function Paper({
     opened(undefined);
     draw([]);
     start.current = null;
+    held.current = null;
+    drag(undefined);
     doc
       ?.getPage(page.page_no)
       .then((p) => live && opened(p))
@@ -128,12 +146,11 @@ export default function Paper({
     return () => ob.disconnect();
   }, []);
   const v = useMemo(() => {
-    if (!pdf || !sz[0]) return;
+    if (!pdf || !sz[0] || !sz[1]) return;
     const rotation = (pdf.rotate + view.rotation) % 360,
       b = pdf.getViewport({ scale: 1, rotation });
     return pdf.getViewport({
-      scale:
-        Math.min((sz[0] - 44) / b.width, (sz[1] - 44) / b.height) * view.zoom,
+      scale: Math.min(sz[0] / b.width, sz[1] / b.height) * view.zoom,
       rotation,
     });
   }, [pdf, view.zoom, view.rotation, sz]);
@@ -149,7 +166,42 @@ export default function Paper({
     layer.render().catch(() => {});
     return () => layer.cancel();
   }, [pdf, v, tool]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const surface = box.current!;
+    if (!v) return;
+    function wheel(e: WheelEvent) {
+      if (!v || !e.deltaY || held.current || start.current) return;
+      e.preventDefault();
+      const pageRect = surface.querySelector(".paper")!.getBoundingClientRect();
+      const area = surface.getBoundingClientRect();
+      const dy =
+        e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 150 : 1);
+      const zoom = Math.max(
+        0.5,
+        Math.min(
+          10,
+          view.zoom *
+            Math.exp(
+              -Math.max(-240, Math.min(240, dy)) * (e.ctrlKey ? 0.008 : 0.0019),
+            ),
+        ),
+      );
+      if (zoom === view.zoom) return;
+      const ratio = zoom / view.zoom;
+      const x =
+        e.clientX -
+        pageRect.left +
+        (area.left + surface.clientWidth / 2 - e.clientX) / ratio;
+      const y =
+        e.clientY -
+        pageRect.top +
+        (area.top + surface.clientHeight / 2 - e.clientY) / ratio;
+      onZoom(zoom, v.convertToPdfPoint(x, y) as Point);
+    }
+    surface.addEventListener("wheel", wheel, { passive: false });
+    return () => surface.removeEventListener("wheel", wheel);
+  }, [v, view.zoom, onZoom]);
+  useLayoutEffect(() => {
     if (!v) return;
     const a = view.focus?.geometry.points,
       xy =
@@ -161,7 +213,8 @@ export default function Paper({
     const [x, y] = xy
       ? v.convertToViewportPoint(xy[0], xy[1])
       : [v.width / 2, v.height / 2];
-    box.current!.scrollTo(x - sz[0] / 2 + 22, y - sz[1] / 2 + 22);
+    // The half-viewport margin lets any point reach the center, even at fit.
+    box.current!.scrollTo(x, y);
   }, [v, view.focus, view.center]);
   useEffect(() => {
     draw([]);
@@ -209,25 +262,83 @@ export default function Paper({
   function mark(a: Anchor & { number?: number }, i: number) {
     if (!v || !a.geometry.points?.length || a.geometry.scope === "sheet")
       return;
-    const pts = a.geometry.points.map(([x, y]) =>
-      v.convertToViewportPoint(x, y),
+    const key = a.id || "draft-" + i;
+    const movable = !template && i >= 0 && canMove(a);
+    const pts = (moving?.key === key ? moving.points : a.geometry.points).map(
+      ([x, y]) => v.convertToViewportPoint(x, y),
     );
     const [x, y] = pts[0],
       selected = !!a.id && a.id === active,
       col = !a.id ? "#0d9977" : selected ? "#184fe3" : "#da6116";
     return (
       <g
-        key={a.id || i}
+        key={key}
         onPointerDown={(e) => {
-          if (a.id && !template) {
-            e.stopPropagation();
-            onPick(a);
-          }
+          if (template || e.button !== 0 || i < 0 || (!a.id && !movable))
+            return;
+          e.stopPropagation();
+          if (held.current) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          held.current = {
+            x: e.clientX,
+            y: e.clientY,
+            pointer: e.pointerId,
+            key,
+            points: a.geometry.points!,
+            anchor: a,
+          };
         }}
-        className={selected ? "pulse" : ""}
-        style={{ cursor: "pointer" }}
+        onPointerMove={(e) => {
+          const h = held.current;
+          if (
+            !movable ||
+            h?.pointer !== e.pointerId ||
+            h.key !== key ||
+            (!h.changed && Math.hypot(e.clientX - h.x, e.clientY - h.y) < 4)
+          )
+            return;
+          const rect = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+          const a = v.convertToPdfPoint(0, 0),
+            b = v.convertToPdfPoint(
+              ((e.clientX - h.x) * v.width) / rect.width,
+              ((e.clientY - h.y) * v.height) / rect.height,
+            );
+          const delta = [0, 1].map((j) =>
+            Math.max(
+              Math.min(a[j], v.convertToPdfPoint(v.width, v.height)[j]) -
+                Math.min(...h.points.map((p) => p[j])),
+              Math.min(
+                b[j] - a[j],
+                Math.max(a[j], v.convertToPdfPoint(v.width, v.height)[j]) -
+                  Math.max(...h.points.map((p) => p[j])),
+              ),
+            ),
+          );
+          h.changed = h.points.map(([x, y]) => [x + delta[0], y + delta[1]]);
+          drag({ key, points: h.changed });
+        }}
+        onLostPointerCapture={() => {
+          held.current = null;
+          drag(undefined);
+        }}
+        onPointerUp={(e) => {
+          const h = held.current;
+          if (h?.pointer !== e.pointerId || h.key !== key) return;
+          e.stopPropagation();
+          held.current = null;
+          drag(undefined);
+          if (h.changed && movable) onMove(h.anchor, h.changed);
+          else if (a.id) onPick(a);
+        }}
+        className={selected && !moving ? "pulse" : ""}
+        style={{ cursor: movable ? (moving ? "grabbing" : "grab") : "pointer" }}
         data-marker={a.number}
       >
+        {i >= 0 && (
+          <title>
+            {movable ? "Drag to move · Click to open issue" : "Open issue"}
+          </title>
+        )}
         {a.geometry.shape === "box" && (
           <polygon
             points={pts.join(" ")}
@@ -270,8 +381,50 @@ export default function Paper({
     <div
       ref={box}
       className="surface"
+      style={{ cursor: tool === "pan" ? "grab" : undefined }}
+      onPointerDown={(e) => {
+        if (
+          !v ||
+          (e.target as Element).closest("svg") ||
+          tool !== "pan" ||
+          e.button !== 0
+        )
+          return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = {
+          background: true,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          x: e.currentTarget.scrollLeft,
+          y: e.currentTarget.scrollTop,
+        };
+      }}
+      onPointerMove={(e) => {
+        const o = start.current;
+        if (o?.background)
+          e.currentTarget.scrollTo(
+            o.x + o.clientX - e.clientX,
+            o.y + o.clientY - e.clientY,
+          );
+      }}
+      onPointerUp={(e) => {
+        if (!v || !start.current?.background) return;
+        start.current = null;
+        pan(
+          v.convertToPdfPoint(
+            e.currentTarget.scrollLeft,
+            e.currentTarget.scrollTop,
+          ) as Point,
+        );
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
       onScroll={(e) =>
-        scrolled([e.currentTarget.scrollLeft, e.currentTarget.scrollTop])
+        scrolled([
+          e.currentTarget.scrollLeft - sz[0] / 2,
+          e.currentTarget.scrollTop - sz[1] / 2,
+        ])
       }
     >
       {error ? (
@@ -282,6 +435,7 @@ export default function Paper({
             {
               width: v.width,
               height: v.height,
+              margin: sz[1] / 2 + "px " + sz[0] / 2 + "px",
               "--total-scale-factor": v.scale * v.userUnit,
               "--scale-factor": v.scale,
             } as React.CSSProperties
@@ -345,8 +499,8 @@ export default function Paper({
                   br = b.getBoundingClientRect();
                 pan(
                   v.convertToPdfPoint(
-                    br.left + sz[0] / 2 - r.left,
-                    br.top + sz[1] / 2 - r.top,
+                    br.left + b.clientWidth / 2 - r.left,
+                    br.top + b.clientHeight / 2 - r.top,
                   ) as Point,
                 );
                 return;

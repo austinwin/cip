@@ -55,8 +55,18 @@ function Site({ base, view, marks, mark, pick, internal, data, pm, run, bad }) {
             <option key={k}>{k}</option>
           ))}
         </select>
-        <button onClick={() => zoom(Math.min(1280000, scale * 2))}>+</button>
-        <button onClick={() => zoom(Math.max(5, scale / 2))}>−</button>
+        <button
+          title="Zoom in on map"
+          onClick={() => zoom(Math.min(1280000, scale * 2))}
+        >
+          +
+        </button>
+        <button
+          title="Zoom out on map"
+          onClick={() => zoom(Math.max(5, scale / 2))}
+        >
+          −
+        </button>
       </div>
       {Object.keys(data.layers).map((k) => (
         <label key={k}>
@@ -87,6 +97,26 @@ function Site({ base, view, marks, mark, pick, internal, data, pm, run, bad }) {
       )}
       <svg
         viewBox="0 0 800 600"
+        onWheel={(e) => {
+          if (!e.deltaY) return;
+          const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+            e.currentTarget.getScreenCTM()!.inverse(),
+          );
+          const next = Math.max(
+            5,
+            Math.min(
+              1280000,
+              scale *
+                Math.exp(-Math.max(-220, Math.min(220, e.deltaY)) * 0.002),
+            ),
+          );
+          const delta = 1 / scale - 1 / next;
+          move([
+            xy[0] + (p.x - 400) * delta,
+            latitude(project(xy[1]) - (p.y - 300) * delta),
+          ]);
+          zoom(next);
+        }}
         style={{ background: "#e4ede6", width: "100%", flex: 1, minHeight: 0 }}
         onClick={(e) => {
           const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(

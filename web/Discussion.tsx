@@ -141,6 +141,7 @@ export function Discussion({
                     respond: "Responded",
                     assign: "Assigned",
                     locate: "Linked evidence",
+                    move: "Moved marker",
                     verify: "Verified",
                     resolve: "Resolved",
                     draft: "Drafted",
@@ -164,6 +165,8 @@ export function Discussion({
                           v &&
                           ![
                             "added",
+                            "marker",
+                            "points",
                             "status",
                             "previous",
                             "role",

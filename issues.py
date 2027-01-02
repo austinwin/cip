@@ -347,6 +347,44 @@ def issue(c, p, u, role, d, rid, number=None, *, source_row=None):
                 "update issue set assigned_to=%s where project_id=%s and id=%s",
                 (d["assigned_to"], p, i),
             )
+        elif action == "move":
+            need(
+                internal and before not in ("closed", "withdrawn"),
+                "Only open review markers can be moved",
+                403,
+            )
+            anchor = one(
+                c,
+                """select a.id, a.submission_id, a.geometry, pg.pdf_view from anchor a
+                join pdf_page pg on pg.project_id=a.project_id and pg.id=a.page_id
+                where a.project_id=%s and a.issue_id=%s and a.id=%s and a.kind='pdf'
+                and not exists (select 1 from review_event e
+                  where e.project_id=a.project_id and e.evidence_id=a.id)""",
+                p,
+                i,
+                d["anchor_id"],
+            )
+            need(
+                anchor and anchor["geometry"].get("scope") != "sheet",
+                "Choose an editable marker on this issue",
+                422,
+            )
+            position = d.get("position")
+            need(point(position), "Invalid marker position", 422)
+            original = anchor["geometry"]["points"]
+            offset = [position[j] - original[0][j] for j in (0, 1)]
+            x, y, r, t = anchor["pdf_view"]
+            points = [[a + offset[0], b + offset[1]] for a, b in original]
+            need(
+                all(
+                    x - 1e-6 <= a <= r + 1e-6 and y - 1e-6 <= b <= t + 1e-6
+                    for a, b in points
+                ),
+                "Keep the marker inside the page",
+                422,
+            )
+            changes.update(marker=str(anchor["id"]), points=points)
+            s = anchor["submission_id"]
         elif action == "locate":
             need(internal and d.get("anchors"))
         elif action == "note":

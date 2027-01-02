@@ -30,6 +30,14 @@ Open **Details** to see project information and a timeline of submissions and mi
 
 ## Arrange the workspace
 
+[Issue register docked on the right](docs/docked.png)
+
+Use **Layout** in Review to show Documents, Issue details, Issue register, Open views or Activity. Drag a pane header or its tab toward a highlighted edge of the drawing area. Release over the left, right, top or bottom target to dock it there. The chevron on a pane offers the same commands. Use **+** on a pane to add another tab or bring a pane over from another edge. The × closes that view and leaves its data intact. The upper-right chevron collapses the Review ribbon. Choose **Tools** to expand it.
+
+Scroll over a PDF to zoom about the pointer. Drag the sheet or its surrounding canvas in Pan mode to reposition the page. Click the zoom percentage to fit. Each split drawing tracks its own viewport.
+
+Click a numbered PDF marker to open its issue. Project managers and reviewers can drag a pin, box or arrow within the page. Dropping a saved marker records a versioned move. Original anchors, files and links are preserved. Draft markers move within the unsaved draft. Save or clear pending replies and drafts before moving saved markers. Closed or withdrawn issues, whole-sheet comments and verification evidence stay fixed.
+
 Close **Review**, **Design** or **Comments log** with its ×. Use **+** in the tab strip to reopen a workspace or choose **Reset tabs**. Closing Design keeps its unfinished edits in the current browser tab. Save before leaving the browser. Tabs, panel sizes and splits are remembered per project and user. Following an issue link opens Review directly.
 
 On screens at least 840 pixels wide, use **Split tabs** beside **+** to choose a second workspace. Click either side to direct shortcuts there. Drag the divider, use **Swap panes**, or choose **End split** to keep the focused side. Narrower windows show one workspace at a time. Use **Split** inside Review for two document views. Close either drawing with × and use **Split** again to bring it back. Closing the only drawing leaves **Reopen drawing** available.
@@ -148,6 +156,7 @@ npm run browser
 docker compose -p reviewdesk-dev restart web worker
 # Once /health returns 200
 npm run browser -- resume
+node tests/workbench.mjs
 node tests/decision.mjs
 node tests/excel.mjs
 node tests/design.mjs
