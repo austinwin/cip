@@ -27,6 +27,7 @@ import {
   Layers,
 } from "lucide-react";
 import "./workbench.css";
+import { WindowSlot, FloatActions, type Floats } from "./Floating";
 
 const panes = {
   files: ["Documents", FolderOpen],
@@ -87,7 +88,9 @@ function restore(key: string, small: boolean) {
 export function Tooltips() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const tip = ref.current!;
+    const tip = ref.current!,
+      document = tip.ownerDocument,
+      window = document.defaultView!;
     let timer: number;
     let target: HTMLElement | null = null;
     function hide() {
@@ -121,12 +124,12 @@ export function Tooltips() {
           Math.max(
             6,
             Math.min(
-              innerWidth - tip.offsetWidth - 6,
+              window.innerWidth - tip.offsetWidth - 6,
               r.left + r.width / 2 - tip.offsetWidth / 2,
             ),
           ) + "px";
         tip.style.top =
-          (r.bottom + tip.offsetHeight + 10 < innerHeight
+          (r.bottom + tip.offsetHeight + 10 < window.innerHeight
             ? r.bottom + 6
             : r.top - tip.offsetHeight - 6) + "px";
       }, 380);
@@ -153,14 +156,14 @@ export function Tooltips() {
   return <div className="toolHint" role="tooltip" hidden ref={ref} />;
 }
 
-export function useWorkbench(id: string, dual: boolean) {
+export function useWorkbench(id: string, dual: boolean, floats: Floats) {
   const [width, resize] = useState(innerWidth);
   const narrow = dual || width <= 980;
   const key = "bench:2:" + id + (narrow ? ":compact" : "");
   const [config, put] = useState(() => restore(key, narrow));
   const [focus, setFocus] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const [drop, preview] = useState<{ pane: Pane; edge?: Edge }>();
+
+  const floating = (p: Pane) => !!floats.places["pane-" + p];
   useEffect(() => {
     const onResize = () => resize(innerWidth);
     window.addEventListener("resize", onResize);
@@ -181,6 +184,14 @@ export function useWorkbench(id: string, dual: boolean) {
   }
   function show(p: Pane, visible = true, edge?: Edge) {
     if (visible) setFocus(false);
+    if (floating(p)) {
+      if (visible && !edge) {
+        floats.raise("pane-" + p);
+        floats.windows.get("pane-" + p)?.focus();
+        return;
+      }
+      floats.dock("pane-" + p);
+    }
     change((old) => {
       const at = edge ? { ...old.at, [p]: edge } : old.at;
       const rest = old.open.filter(
@@ -190,67 +201,17 @@ export function useWorkbench(id: string, dual: boolean) {
     });
   }
   const group = (s: Edge) =>
-    focus ? [] : config.open.filter((p) => config.at[p] === s);
-  const selected = (p: Pane) => group(config.at[p]).at(-1) === p;
+    focus ? [] : config.open.filter((p) => !floating(p) && config.at[p] === s);
+  const selected = (p: Pane) => floating(p) || group(config.at[p]).at(-1) === p;
   const reset = () => {
     setFocus(false);
+    keys.forEach((p) => floats.dock("pane-" + p));
     change(() => defaults(narrow));
   };
   function drag(e: PointerEvent, pane: Pane) {
-    if (e.button !== 0) return;
-    const r = root.current!.getBoundingClientRect(),
-      x = e.clientX,
-      y = e.clientY;
-    let moved = false,
-      edge: Edge | undefined;
-    const move = (evt: globalThis.PointerEvent) => {
-      if (!moved && Math.hypot(evt.clientX - x, evt.clientY - y) < 5) return;
-      moved = true;
-      const a = (evt.clientX - r.left) / r.width,
-        b = (evt.clientY - r.top) / r.height;
-      edge = undefined;
-      if (a >= 0 && a <= 1 && b >= 0 && b <= 1) {
-        const closest = Math.min(a, b, 1 - a, 1 - b);
-        if (closest < 0.32)
-          edge =
-            closest === a
-              ? "left"
-              : closest === 1 - a
-                ? "right"
-                : closest === b
-                  ? "top"
-                  : "bottom";
-      }
-      preview({ pane, edge });
-    };
-    const cancel = () => {
-      preview(undefined);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-      window.removeEventListener("keydown", escape);
-    };
-    function escape(e: KeyboardEvent) {
-      if (e.key === "Escape") cancel();
-    }
-    function finish() {
-      cancel();
-      if (moved) {
-        const block = (click: MouseEvent) => {
-          click.preventDefault();
-          click.stopImmediatePropagation();
-        };
-        window.addEventListener("click", block, { capture: true, once: true });
-        setTimeout(() => window.removeEventListener("click", block, true), 0);
-        if (edge) show(pane, true, edge);
-      }
-    }
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
-    window.addEventListener("keydown", escape);
+    floats.drag(e, "pane-" + pane, (edge) =>
+      show(pane, true, edge || config.at[pane]),
+    );
   }
   function menu(name: string, icon: ReactNode, children: ReactNode) {
     return (
@@ -272,7 +233,10 @@ export function useWorkbench(id: string, dual: boolean) {
           onClick={(e) => {
             const el = e.currentTarget.parentElement!,
               rect = e.currentTarget.getBoundingClientRect();
-            const parent = el.closest(".dual .review")?.getBoundingClientRect();
+            const parent = el
+              .closest(".floatFrame [data-pane],.dual .review")
+              ?.getBoundingClientRect();
+            const { innerWidth, innerHeight } = el.ownerDocument.defaultView!;
             el.style.setProperty(
               "--menu-x",
               Math.max(
@@ -316,7 +280,7 @@ export function useWorkbench(id: string, dual: boolean) {
           <label key={p}>
             <input
               type="checkbox"
-              checked={config.open.includes(p) && !focus}
+              checked={floating(p) || (config.open.includes(p) && !focus)}
               onChange={(e) => show(p, e.target.checked)}
             />
             {name}
@@ -404,11 +368,17 @@ export function useWorkbench(id: string, dual: boolean) {
         />
       );
       return (
-        <div className={"dock " + s} data-dock={s} style={{ flexBasis: size }}>
+        <div
+          className={"dock " + s}
+          data-dock={s}
+          data-panel={"pane-" + current}
+          style={{ flexBasis: size }}
+        >
           {grip}
           <section className="dockBody">
             <div
               className="dockTitle"
+              title="Drag to float or group with another pane · Hold Alt to skip snapping"
               onPointerDown={(e) => {
                 if (!(e.target as Element).closest("button,details,select"))
                   drag(e, current);
@@ -429,6 +399,12 @@ export function useWorkbench(id: string, dual: boolean) {
                 "Move " + name,
                 <ChevronDown size={15} />,
                 <>
+                  <FloatActions
+                    id={"pane-" + current}
+                    title={name}
+                    floats={floats}
+                  />
+                  <hr />
                   <b>Dock pane</b>
                   {sides.map((to) => {
                     const Symbol = edges[to];
@@ -486,7 +462,7 @@ export function useWorkbench(id: string, dual: boolean) {
       );
     }
     return (
-      <div className={"work bench" + (narrow ? " compact" : "")} ref={root}>
+      <div className={"work bench" + (narrow ? " compact" : "")}>
         {dock("left")}
         <div className="drawingColumn">
           {dock("top")}
@@ -494,16 +470,21 @@ export function useWorkbench(id: string, dual: boolean) {
           {dock("bottom")}
         </div>
         {dock("right")}
-        {drop && (
-          <div className="dropGuide">
-            {sides.map((s) => (
-              <div key={s} className={s + (drop.edge === s ? " target" : "")}>
-                Dock {s}
+        {keys.filter(floating).map((p) => (
+          <WindowSlot
+            id={"pane-" + p}
+            key={p}
+            title={panes[p][0]}
+            floats={floats}
+            onDock={(edge) => show(p, true, edge || config.at[p])}
+          >
+            <div className="review floatingPanel">
+              <div className="bench">
+                <div className="dockContent">{contents[p]}</div>
               </div>
-            ))}
-            <strong>{panes[drop.pane][0]} · Esc to cancel</strong>
-          </div>
-        )}
+            </div>
+          </WindowSlot>
+        ))}
       </div>
     );
   }

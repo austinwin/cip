@@ -7,15 +7,17 @@ body:has(.projectHeader) {
   --line: #d2dbe4;
 }
 .projectHeader {
-  background: #f7f9fc;
+  background: #112f4c;
+  color: #e2edf7;
+  border-bottom: 0;
   padding: 0 12px;
   gap: 5px;
-  border-top: 3px solid #155e98;
 }
 .projectHeader .brand {
   font-size: 16px;
   gap: 6px;
   letter-spacing: -0.5px;
+  color: white;
 }
 .projectHeader .brand svg {
   width: 25px;
@@ -38,7 +40,7 @@ body:has(.projectHeader) {
 .projectHeader nav {
   height: 100%;
   scrollbar-width: none;
-  gap: 1px;
+  gap: 2px;
 }
 .projectHeader nav button {
   font-size: 12px;
@@ -46,7 +48,52 @@ body:has(.projectHeader) {
 }
 .projectHeader .tabPair[data-visible="true"] {
   background: white;
-  box-shadow: inset 0 -2px #1676bd;
+  border-radius: 5px 5px 0 0;
+  box-shadow: inset 0 3px #53b4fe;
+}
+.projectHeader .divider {
+  background: #456079;
+}
+.projectHeader .brand path:first-child {
+  fill: #46a8fa;
+}
+.projectHeader .brand path:nth-child(2) {
+  fill: #81caff;
+}
+.projectHeader .brand path:last-child {
+  fill: #c5e7ff;
+}
+.projectHeader :is(.projectSelect, select, .icon, .tabMenu summary, .stage),
+.projectHeader nav > button,
+.projectHeader nav .tabPair[data-visible="false"] button {
+  color: #e4edf7;
+}
+.projectHeader select option {
+  color: #173650;
+  background: white;
+}
+.projectHeader .stage {
+  background: #23435f;
+  border-color: #4b6b86;
+}
+.projectHeader :is(.profile, .icon, .tabMenu summary, .stage, select):hover,
+.projectHeader nav > button:hover,
+.projectHeader .tabMenu[open] summary,
+.projectHeader nav .tabPair[data-visible="false"] button:hover {
+  background: #315372;
+  color: white;
+}
+.projectHeader .tabPair {
+  height: calc(100% - 6px);
+  align-self: end;
+  padding-bottom: 3px;
+}
+.projectHeader nav .tabPair[data-visible="true"] button:first-child {
+  color: #064f8d;
+}
+.projectHeader nav .tabPair[data-visible="false"] small {
+  background: #31506e;
+  color: #deefff;
 }
 .projectHeader .tabPair button[aria-pressed="true"]:after {
   display: none;
@@ -346,8 +393,8 @@ body:has(.projectHeader) {
   padding: 2px 6px;
   min-height: 32px;
   flex: none;
-  background: #f5f8fc;
-  box-shadow: inset 0 -1px var(--line);
+  background: #edf2f7;
+  box-shadow: inset 0 -1px #c6d2de;
   color: #243f59;
   cursor: grab;
   user-select: none;
@@ -357,7 +404,8 @@ body:has(.projectHeader) {
   cursor: grabbing;
 }
 .dockTitle strong {
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 660;
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -371,8 +419,11 @@ body:has(.projectHeader) {
   color: #708397;
 }
 .dock:focus-within .dockTitle {
-  background: #e1f0fd;
-  color: #125783;
+  box-shadow:
+    inset 3px 0 #0876cc,
+    inset 0 -1px #b6d4ec;
+  background: #ddebfa;
+  color: #074f89;
 }
 .dockMenu {
   display: block;
@@ -466,42 +517,6 @@ body:has(.projectHeader) {
 }
 .benchList small {
   font-size: 11px;
-}
-.dropGuide {
-  position: absolute;
-  inset: 0;
-  background: #14355815;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  user-select: none;
-}
-.dropGuide > * {
-  background: #143557;
-  color: white;
-  padding: 9px 15px;
-  border-radius: 4px;
-  box-shadow: 0 2px 12px #16355730;
-  position: absolute;
-  font-size: 12px;
-}
-.dropGuide .left {
-  left: 2%;
-}
-.dropGuide .right {
-  right: 2%;
-}
-.dropGuide .top {
-  top: 4%;
-}
-.dropGuide .bottom {
-  bottom: 4%;
-}
-.dropGuide .target {
-  background: #0969b6;
-  outline: 3px solid #91cdfa;
-  transform: scale(1.08);
 }
 .bench.compact .dock:is(.left, .right) {
   position: absolute;

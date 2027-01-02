@@ -12,9 +12,10 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr curl && rm -rf /var/lib/apt/lists/* && useradd --create-home review
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY *.py schema.sql start.sh ./
+# Build from private checkouts too. Only the runtime needs to read these files.
+COPY --chmod=0644 *.py schema.sql start.sh ./
 COPY --chmod=0644 bootstrap.pub bootstrap.sig ./
-COPY migrations migrations
+COPY --chmod=0644 migrations/*.sql migrations/
 COPY --from=client /src/dist dist
 USER review
 EXPOSE 8000

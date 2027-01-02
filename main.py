@@ -453,7 +453,7 @@ def execute(c, p, u, role, a, d, rid, user):
                 upload(c, p, u, s, slot, slot + ".pdf", synthetic(slot))
             audit(c, p, u, "demo", submission=s)
         return {"project_id": p}
-    if a in ("markup", "markup_visibility"):
+    if a in ("markup", "markup_visibility", "markup_edit"):
         return markup.update(c, p, u, role, d)
     if a in ("profile", "milestone"):
         need(pm)

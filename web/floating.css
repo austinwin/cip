@@ -1,0 +1,268 @@
+.windowSlot {
+  display: contents;
+}
+.tabPair button:first-child,
+.fileTabs button:first-child {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.floatFrame {
+  position: fixed;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid #91a8bb;
+  box-shadow:
+    0 12px 36px #0b284535,
+    0 2px 5px #13223c24;
+  border-radius: 5px;
+  overflow: hidden;
+  --blue: #0966b7;
+  --gutter: 13px;
+  --line: #d2dbe4;
+  --head: 32px;
+  container-type: inline-size;
+}
+.floatFrame.external {
+  border: none;
+  border-radius: 0;
+}
+.floatFrame[data-float^="pane-"] {
+  min-width: 0;
+}
+.floatBar {
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  background: #edf3f9;
+  color: #203c56;
+  border-bottom: 1px solid #b9c9d8;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.floatBar strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  margin-inline: 4px;
+}
+.floatBar button {
+  color: #304963;
+  padding: 5px;
+  border-radius: 3px;
+}
+.floatBar i {
+  height: 18px;
+  border-left: 1px solid #c0cfde;
+  margin-inline: 3px;
+}
+.floatBar button:hover {
+  background: #d4e8fa;
+  color: #005b9e;
+}
+.floatFrame:focus-within {
+  border-color: #4589c7;
+}
+.floatFrame:focus-within > .floatBar {
+  background: #dfefff;
+}
+.floatFrame [role="alert"] {
+  padding: 6px 10px;
+  color: #982f11;
+  background: #fff3e4;
+}
+.floatResize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 2px,
+    #7796b7 2px 3px
+  );
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.floatFrame :is(.floatingPanel, .floatingPanel > .bench, .floatingDrawing) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.floatFrame [data-pane],
+.dual [data-pane] {
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  contain: paint;
+}
+.floatFrame [data-pane] {
+  flex: 1;
+}
+.floatFrame [data-pane] :is(.ledger, .studio),
+.dual.stacked [data-pane] :is(.ledger, .studio),
+.dual.stacked .review[data-pane] {
+  height: 100%;
+}
+:is(.floatFrame, .dual.stacked) .studio {
+  display: flex;
+  flex-direction: column;
+}
+:is(.floatFrame, .dual.stacked) .studio .work {
+  height: auto;
+  flex: 1;
+}
+.dual.stacked {
+  height: calc(100dvh - var(--head));
+  grid-template-columns: 100%;
+  grid-template-rows: minmax(0, calc(var(--split) - 5px)) 10px minmax(0, 1fr);
+}
+.dual.stacked .tabDivider,
+.panes.stacked .handle {
+  cursor: row-resize;
+}
+.dual.stacked .tabDivider:after,
+.panes.stacked .handle:after {
+  inset: 3px calc(50% - 30px);
+}
+.panes.stacked {
+  flex-direction: column;
+}
+.panes.stacked .handle {
+  height: 8px;
+  width: 100%;
+  flex: none;
+}
+.floatGuide {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  background: #1434520d;
+}
+.floatGuide b,
+.floatGuide span {
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 9px 17px;
+  background: #16426aeb;
+  box-shadow: 0 2px 10px #2b516e25;
+  color: white;
+}
+.floatGuide b {
+  position: absolute;
+  background: #f1f8ffed;
+  border: 1px dashed #2276bf;
+  color: #145384;
+}
+.floatGuide b[data-target="true"] {
+  background: #076abe;
+  color: white;
+  border-color: white;
+  transform: scale(1.12);
+}
+.floatGuide .left {
+  left: 20px;
+}
+.floatGuide .right {
+  right: 20px;
+}
+.floatGuide .top {
+  top: 20px;
+}
+.floatGuide .bottom {
+  bottom: 20px;
+}
+.floatFrame .ledger :is(.logHeading, .logTools) {
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 8px;
+}
+.floatFrame .ledger {
+  padding: 10px;
+}
+.floatFrame .logTools .find {
+  flex: 1;
+  min-width: 150px;
+}
+.floatFrame .cadTools {
+  overflow: auto;
+  scrollbar-width: none;
+}
+@container (max-width:900px) {
+  .floatFrame .studio .work aside {
+    position: absolute;
+    top: var(--tools);
+    bottom: 0;
+    background: white;
+    z-index: 3;
+    max-width: 80%;
+  }
+  .floatFrame .inspector {
+    right: 0;
+  }
+  .floatFrame .library {
+    left: 0;
+  }
+}
+
+.snapTarget {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background: #1281d626;
+  border: 2px solid #007acc;
+  box-shadow: inset 0 0 0 3px #fff9;
+  border-radius: 4px;
+}
+.floatGuide .snapTarget span {
+  background: #005999;
+  white-space: nowrap;
+}
+.floatGuide:has(.snapTarget) b {
+  display: none;
+}
+.floatFrame:has(.floatBar:active) {
+  opacity: 0.68;
+}
+.floatBar:active {
+  cursor: grabbing;
+}
+.deleteMark:not(:disabled) {
+  color: #a32427;
+  background: #fff4f2;
+  box-shadow: inset 0 0 0 1px #efd0ca;
+}
+.deleteMark:not(:disabled):hover {
+  background: #ac2929;
+  color: white;
+}
+.restoreMark {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 10px;
+  color: #263d55;
+  border-left: 1px solid #c7d3df;
+}
+.inkRow .restoreMark button {
+  font-weight: 650;
+  color: #075ba2;
+  gap: 4px;
+}

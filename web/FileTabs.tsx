@@ -1,8 +1,14 @@
 import { useRef, useState, useEffect } from "react";
-import { Plus, X, RotateCcw } from "lucide-react";
+import type { Floats } from "./Floating";
+import { Plus, X, RotateCcw, ExternalLink } from "lucide-react";
 import { uid, label, type View, type Workspace } from "./types";
 type Instance = { key: string; view: View; back: View[]; next: View[] };
-type Group = { at: number; items: Instance[]; closed: Instance[] };
+type Group = {
+  floating?: string;
+  at: number;
+  items: Instance[];
+  closed: Instance[];
+};
 const instance = (view: View): Instance => ({
   key: uid(),
   view,
@@ -14,54 +20,101 @@ const group = (view: View): Group => ({
   items: [instance(view)],
   closed: [],
 });
-export function useDocuments(storage: string) {
+export function useDocuments(storage: string, floats: Floats) {
+  const rotationKey = (v: View) =>
+    storage + ":rotation:" + v.submission_id + ":" + v.page_id;
+  function rotation(v: View) {
+    try {
+      const angle = localStorage.getItem(rotationKey(v));
+      if (angle && ["0", "90", "180", "270"].includes(angle))
+        return Number(angle);
+    } catch {}
+  }
+  const orient = (v: View) => ({ ...v, rotation: rotation(v) ?? v.rotation });
+  function remember(v: View, reset = false) {
+    if (reset) localStorage.removeItem(rotationKey(v));
+    else localStorage.setItem(rotationKey(v), String(v.rotation));
+    set((gs) =>
+      gs.map((g) => ({
+        ...g,
+        items: g.items.map((item) =>
+          rotationKey(item.view) === rotationKey(v)
+            ? {
+                ...item,
+                view: { ...item.view, rotation: reset ? 0 : v.rotation },
+              }
+            : item,
+        ),
+      })),
+    );
+  }
   const [groups, set] = useState<Group[]>([]);
   function initialize(v: View, data: Workspace, deepLink: boolean) {
-    const next = [group(v), group(v)];
-    if (!deepLink)
-      try {
-        const saved = JSON.parse(sessionStorage.getItem(storage) || "[]");
-        for (const [n, g] of next.entries()) {
-          const tab = saved[n];
-          if (!tab) continue;
-          const valid = tab.views.filter(
-            (x: View) =>
-              x.kind === "map" ||
-              (data.files.some(
-                (f) =>
-                  f.id === x.file_id && f.submission_id === x.submission_id,
-              ) &&
-                (x.kind === "glb" ||
-                  x.kind === "model" ||
-                  data.pages.some(
-                    (p) => p.id === x.page_id && p.file_id === x.file_id,
-                  ))),
-          );
-          if (valid.length > 0)
-            next[n] = {
-              ...g,
-              at: Math.max(0, valid.indexOf(tab.views[tab.at])),
-              items: valid.map(instance),
-            };
-        }
-      } catch {}
+    const next = [group(orient(v)), group(orient(v))];
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(storage) ||
+          sessionStorage.getItem(storage) ||
+          "[]",
+      );
+      for (const [n, tab] of saved.entries()) {
+        const g = next[n] || group(v);
+        if (
+          n >= 2 &&
+          (!/^file-[a-f0-9-]+$/.test(tab?.floating) ||
+            !floats.places[tab.floating])
+        )
+          continue;
+
+        if (!tab) continue;
+        const valid = tab.views.filter(
+          (x: View) =>
+            x.kind === "map" ||
+            (data.files.some(
+              (f) => f.id === x.file_id && f.submission_id === x.submission_id,
+            ) &&
+              (x.kind === "glb" ||
+                x.kind === "model" ||
+                data.pages.some(
+                  (p) => p.id === x.page_id && p.file_id === x.file_id,
+                ))),
+        );
+        if (valid.length > 0)
+          next[Math.min(n, next.length)] = {
+            ...g,
+            at: Math.max(0, valid.indexOf(tab.views[tab.at])),
+            items: valid.map((v: View) =>
+              instance(orient({ ...v, rotation: 0 })),
+            ),
+            floating: n >= 2 ? tab.floating : undefined,
+          };
+      }
+    } catch {}
+    if (deepLink) {
+      // Opening an issue must not discard other saved tabs or detached views.
+      const first = next[0];
+      const index = first.items.findIndex(
+        ({ view }) =>
+          view.page_id === v.page_id &&
+          view.submission_id === v.submission_id &&
+          view.file_id === v.file_id &&
+          view.kind === v.kind,
+      );
+      first.at = index < 0 ? first.items.length : index;
+      first.items[first.at] = instance(orient(v));
+    }
     set(next);
     return next[0].items[next[0].at].view;
   }
   useEffect(() => {
     if (!groups.length) return;
     try {
-      const saved = groups.map((g) =>
-        g.items.length > 1
-          ? {
-              at: g.at,
-              views: g.items.map(({ view: { focus, ...view } }) => view),
-            }
-          : null,
-      );
-      if (saved.some(Boolean))
-        sessionStorage.setItem(storage, JSON.stringify(saved));
-      else sessionStorage.removeItem(storage);
+      const saved = groups.map((g) => ({
+        floating: g.floating,
+        at: g.at,
+        views: g.items.map(({ view: { focus, ...view } }) => view),
+      }));
+      localStorage.setItem(storage, JSON.stringify(saved));
     } catch {}
   }, [storage, groups]);
   const current = groups.map((g) => g.items[g.at]);
@@ -105,15 +158,78 @@ export function useDocuments(storage: string) {
     return v;
   }
   function duplicate(n: number, v: View) {
-    const entry = instance(v);
+    const entry = instance(orient(v));
     update(n, (g) => ({
       ...g,
       items: [...g.items, entry],
       at: g.items.length,
     }));
   }
+  function transfer(
+    n: number,
+    i: number,
+    dest: number,
+    id?: string,
+    split = true,
+    whole = false,
+  ) {
+    set((gs) => {
+      const result = [...gs],
+        src = gs[n];
+      const moving = whole ? src.items : [src.items[i]];
+      if (whole) result.splice(n, 1);
+      else {
+        const rest = src.items.filter((_, index) => index !== i);
+        result[n] = rest.length
+          ? {
+              ...src,
+              items: rest,
+              at: Math.max(0, rest.indexOf(src.items[src.at])),
+            }
+          : group({
+              submission_id: moving[0].view.submission_id,
+              zoom: 1,
+              rotation: 0,
+            });
+      }
+      if (id) result.push({ floating: id, items: moving, at: 0, closed: [] });
+      else {
+        // Keep the existing drawing opposite the dropped tab when creating a split.
+        if (!split && dest === 0 && n !== 0)
+          [result[0], result[1]] = [result[1], result[0]];
+        if (
+          !split &&
+          dest === 0 &&
+          n === 0 &&
+          result[0].items.some((x) => x.view.file_id || x.view.kind)
+        )
+          [result[0], result[1]] = [result[1], result[0]];
+        const target = result[dest],
+          existing = target.items.filter((x) => x.view.file_id || x.view.kind);
+        if (
+          !split &&
+          existing.length === 1 &&
+          !!moving[0].view.page_id &&
+          existing[0].view.submission_id === moving[0].view.submission_id &&
+          existing[0].view.page_id === moving[0].view.page_id &&
+          !existing[0].back.length
+        )
+          existing.pop();
+        result[dest] = {
+          ...target,
+          items: [...existing, ...moving],
+          at: existing.length + (whole ? src.at : 0),
+        };
+      }
+      return result;
+    });
+  }
   return {
     groups,
+    transfer,
+    rotation,
+    remember,
+    orient,
     views,
     move,
     navigate,
@@ -121,7 +237,7 @@ export function useDocuments(storage: string) {
     current,
     update,
     initialize,
-    swap: () => set((gs) => [gs[1], gs[0]]),
+    swap: () => set((gs) => [gs[1], gs[0], ...gs.slice(2)]),
   };
 }
 export function FileTabs({
@@ -129,7 +245,11 @@ export function FileTabs({
   n,
   data,
   focus,
+  drag,
+  detach,
 }: {
+  drag: (e: React.PointerEvent, i: number) => void;
+  detach: (i: number) => void;
   docs: ReturnType<typeof useDocuments>;
   n: number;
   data: Workspace;
@@ -176,6 +296,7 @@ export function FileTabs({
                 <button
                   aria-pressed={group.at === i}
                   title={(file?.file_name || "View") + " · " + name}
+                  onPointerDown={(e) => drag(e, i)}
                   onClick={() => select(i)}
                 >
                   {name}
@@ -193,6 +314,15 @@ export function FileTabs({
             );
           })}
         </div>
+      )}
+      {(active.view.file_id || active.view.kind) && (
+        <button
+          title="Open drawing in separate window"
+          aria-label="Pop out drawing"
+          onClick={() => detach(group.at)}
+        >
+          <ExternalLink size={15} />
+        </button>
       )}
       {group.closed.length > 0 && (
         <button

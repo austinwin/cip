@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import {
+  MousePointer2,
+  RotateCw,
+  Check,
   PencilLine,
   PenTool,
   Highlighter,
@@ -56,6 +59,7 @@ export function useMarkup({
   fail,
   show,
   split,
+  rotation,
 }) {
   const view: View | undefined = views[side];
   const enabled = w && w.role !== "eor";
@@ -76,15 +80,28 @@ export function useMarkup({
   const [fault, warn] = useState(""),
     [retry, keep] = useState<any[]>([]);
   const [exporting, busy] = useState(false);
+  const [edit, setEdit] = useState<{ original: Stroke; v: View; draft: Ink }>();
+  const [revert, setRevert] = useState<{
+    original: Stroke;
+    v: View;
+    draft: Ink;
+  }>();
+  const dirty = !!edit && edit.original.geometry !== edit.draft;
   const epoch = useRef(0);
-  const a = key(views[0]),
-    b = split ? key(views[1]) : "",
+  const targets = [
+      ...new Set(
+        views
+          .filter((_, i) => i !== 1 || split)
+          .map(key)
+          .filter(Boolean),
+      ),
+    ].join(","),
     file = key(view);
   useEffect(() => {
     if (!enabled) return;
     const ticket = epoch.current;
     let live = true;
-    for (const id of new Set([a, b].filter(Boolean))) {
+    for (const id of targets.split(",").filter(Boolean)) {
       api(root + "/markup/" + id)
         .then((items) => {
           if (live && epoch.current === ticket)
@@ -97,7 +114,7 @@ export function useMarkup({
     return () => {
       live = false;
     };
-  }, [a, b, root, enabled, toolsReady, markRevision]);
+  }, [targets, root, enabled, toolsReady, markRevision]);
   useEffect(() => {
     if (!opened || !write) return;
     api(root + "/designs")
@@ -105,11 +122,11 @@ export function useMarkup({
       .catch((e) => fail(e.message));
   }, [opened, root, write, toolsReady, tool === "ink:cad"]);
   useEffect(() => {
-    if (!pending && !retry.length && !exporting) return;
+    if (!pending && !retry.length && !exporting && !dirty) return;
     const guard = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [pending, retry, exporting]);
+  }, [pending, retry, exporting, dirty]);
   const sheet = sheets.find((s) => s.id === drawing);
   const kind = tool.startsWith("ink:") ? tool.slice(4) : "";
   const template: Template | undefined =
@@ -136,6 +153,81 @@ export function useMarkup({
     (m) => m.page_id === view?.page_id,
   );
   const canRemove = (m: Stroke) => me.id === m.author_id || w?.role === "pm";
+  function select(m: Stroke, v: View) {
+    if (!write || !canRemove(m) || pending) return;
+    if (edit?.original.id !== m.id) {
+      if (dirty) {
+        warn("Apply or cancel the current edit first");
+        return;
+      }
+      setEdit({ original: m, draft: m.geometry, v });
+    }
+    toggle(true);
+    use("edit");
+    show("");
+    hide(false);
+    warn("");
+  }
+  function patch(delta: Partial<Ink>) {
+    setEdit((old) => old && { ...old, draft: { ...old.draft, ...delta } });
+  }
+  async function apply(change = edit) {
+    if (!change || pending) return;
+    if (
+      ["label", "dimension", "callout"].includes(change.draft.kind) &&
+      !change.draft.text.trim()
+    ) {
+      warn("Enter text before applying the edit.");
+      return;
+    }
+    const {
+        original: m,
+        v,
+        draft: { sheet, ...geometry },
+      } = change,
+      f = key(v);
+    count((n) => n + 1);
+    warn("");
+    try {
+      const saved = await api("command", {
+        action: "markup_edit",
+        request_id: uid(),
+        project_id: pid,
+        submission_id: v.submission_id,
+        file_id: v.file_id,
+        page_id: v.page_id,
+        id: m.id,
+        version: m.version,
+        geometry,
+      });
+      const next = { ...m, ...saved };
+      epoch.current++;
+      set((old) => ({
+        ...old,
+        [f]: (old[f] || []).map((x) => (x.id === m.id ? next : x)),
+      }));
+      setRevert({ original: next, v, draft: m.geometry });
+      setEdit(undefined);
+      refresh((n) => n + 1);
+    } catch (e: any) {
+      warn(e.message);
+    } finally {
+      count((n) => n - 1);
+    }
+  }
+  const editor = (v: View) =>
+    !write || hidden
+      ? undefined
+      : {
+          current:
+            edit?.v.page_id === v.page_id && key(v) === key(edit?.v)
+              ? edit
+              : undefined,
+          select: (m: Stroke) => select(m, v),
+          allowed: (m: Stroke) =>
+            canRemove(m) && !pending && (!dirty || edit?.original.id === m.id),
+          patch,
+        };
   async function add(v: View, geometry: Ink, id = uid()) {
     if (
       ["label", "dimension", "callout"].includes(geometry.kind) &&
@@ -187,8 +279,26 @@ export function useMarkup({
       count((n) => n - 1);
     }
   }
-  async function remove(m: Stroke | undefined, removed = true) {
-    if (!m || pending) return;
+  const [deletions, setDeletions] = useState<Stroke[]>([]);
+  const canDelete = !!(
+    edit &&
+    write &&
+    !hidden &&
+    tool === "edit" &&
+    edit.v.page_id === view?.page_id &&
+    key(edit.v) === file &&
+    canRemove(edit.original)
+  );
+  async function remove(m: Stroke | undefined, removed = true, direct = false) {
+    if (
+      !m ||
+      pending ||
+      (dirty && !direct) ||
+      !write ||
+      !canRemove(m) ||
+      m.page_id !== view?.page_id
+    )
+      return;
     warn("");
     count((n) => n + 1);
     try {
@@ -201,6 +311,7 @@ export function useMarkup({
         version: m.version,
       });
       const next = { ...m, version: saved.version };
+      if (edit?.original.id === m.id) setEdit(undefined);
       epoch.current++;
       set((old) => ({
         ...old,
@@ -208,9 +319,10 @@ export function useMarkup({
           ? old[file].filter((x) => x.id !== m.id)
           : [...old[file], next],
       }));
-      restore((old) =>
+      const stack = direct ? setDeletions : restore;
+      stack((old) =>
         removed
-          ? [...old, { ...next, submission_id: view?.submission_id }]
+          ? [...old.slice(-19), { ...next, submission_id: view?.submission_id }]
           : old.filter((x) => x.id !== m.id),
       );
     } catch (e: any) {
@@ -219,17 +331,43 @@ export function useMarkup({
       count((n) => n - 1);
     }
   }
+  const deleted = deletions.findLast(
+    (m) =>
+      m.page_id === view?.page_id && m.submission_id === view?.submission_id,
+  );
+  const deleteSelected = () => {
+    if (canDelete) void remove(edit!.original, true, true);
+  };
+  const undoDelete = () => remove(deleted, false, true);
   const latest = pageMarks.findLast((m) => m.author_id === me.id);
   const redo = undoStack.findLast(
     (m) =>
       m.page_id === view?.page_id && m.submission_id === view?.submission_id,
   );
   function close() {
+    if (dirty) {
+      warn("Apply or cancel the current edit first");
+      return;
+    }
+    setEdit(undefined);
+    if (tool === "edit") use("pan");
     toggle(false);
     if (kind) use("pan");
     warn("");
   }
+  function startEdit() {
+    if (!write || !file) return;
+    use("edit");
+    hide(false);
+    toggle(true);
+    warn("");
+  }
   function chooseTool(id: string) {
+    if (dirty) {
+      warn("Apply or cancel the current edit first");
+      return;
+    }
+    setEdit(undefined);
     use("ink:" + id);
     hide(false);
     warn("");
@@ -250,7 +388,7 @@ export function useMarkup({
           aria-label="Markup tools"
           title="Markup tools"
           className={"inkToggle " + (opened ? "on" : "")}
-          disabled={!file}
+          disabled={!file && !edit}
           onClick={() => {
             if (opened) close();
             else {
@@ -267,7 +405,7 @@ export function useMarkup({
       <button
         aria-label="Export PDF"
         title="Export PDF"
-        disabled={!file || !!pending || !!retry.length}
+        disabled={!file || !!pending || !!retry.length || dirty}
         onClick={() => {
           warn("");
           show("Export PDF");
@@ -277,10 +415,23 @@ export function useMarkup({
       </button>
     </>
   );
-  const panel = opened && write && file && (
+  const panel = opened && write && (file || edit) && (
     <div className="inkPanel">
       <div className="inkRow">
         <div className="inkScroll">
+          <button
+            title="Select and edit a saved annotation"
+            aria-label="Edit markup"
+            aria-pressed={tool === "edit"}
+            onClick={() => {
+              use("edit");
+              hide(false);
+              warn("");
+            }}
+          >
+            <MousePointer2 size={16} />
+            <span>Edit</span>
+          </button>
           {tools.map(([id, name, Icon]) => (
             <button
               key={id}
@@ -302,120 +453,249 @@ export function useMarkup({
           <X size={16} />
         </button>
       </div>
-      <div className="inkRow controls">
-        <input
-          type="color"
-          aria-label="Markup color"
-          value={color}
-          onChange={(e) => paint(e.target.value)}
-        />
-        <select
-          aria-label="Stroke width"
-          value={size}
-          onChange={(e) => width(Number(e.target.value))}
-        >
-          {[1, 2, 3, 4, 6, 9].map((n) => (
-            <option key={n} value={n}>
-              {n} pt
-            </option>
-          ))}
-        </select>
-        {["label", "dimension", "callout"].includes(kind) && (
+      {edit ? (
+        <fieldset className="inkRow controls editRow" disabled={!!pending}>
+          <b>{tools.find((t) => t[0] === edit.draft.kind)?.[1]}</b>
+          {edit.v.page_id !== view?.page_id && (
+            <small role="status">Editing a mark on another page</small>
+          )}
           <input
-            maxLength={180}
-            aria-label="Annotation text"
-            placeholder={
-              kind === "dimension" ? "Dimension and units" : "Enter text"
-            }
-            value={text}
-            onChange={(e) => {
-              type(e.target.value);
-              warn("");
-            }}
+            aria-label="Edit color"
+            title="Annotation color"
+            type="color"
+            value={edit.draft.color}
+            onChange={(e) => patch({ color: e.target.value })}
           />
-        )}
-        {kind === "symbol" && (
           <select
-            aria-label="CAD symbol"
-            value={symbol}
-            onChange={(e) => choose(e.target.value)}
+            aria-label="Edit width"
+            title="Stroke or type size"
+            value={edit.draft.size}
+            onChange={(e) => patch({ size: Number(e.target.value) })}
           >
-            {[...new Set(library.map((x) => x.group))].map((group) => (
-              <optgroup key={group} label={group}>
-                {library
-                  .filter((x) => x.group === group)
-                  .map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
+            {[...new Set([1, 2, 3, 4, 6, 9, 12, 18, edit.draft.size])].map(
+              (n) => (
+                <option value={n} key={n}>
+                  {n} pt
+                </option>
+              ),
+            )}
           </select>
-        )}
-        {kind === "cad" && (
-          <select
-            aria-label="Saved CAD drawing"
-            value={drawing}
-            onChange={(e) => {
-              pick(e.target.value);
+          {["callout", "label", "dimension"].includes(edit.draft.kind) && (
+            <input
+              aria-label="Edit text"
+              maxLength={180}
+              value={edit.draft.text}
+              onChange={(e) => patch({ text: e.target.value })}
+            />
+          )}
+          {edit.draft.kind === "symbol" && (
+            <select
+              aria-label="Edit symbol"
+              value={edit.draft.symbol}
+              onChange={(e) => patch({ symbol: e.target.value })}
+            >
+              {library.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {["label", "symbol", "cad", "callout", "dimension"].includes(
+            edit.draft.kind,
+          ) && (
+            <button
+              title="Rotate annotation"
+              aria-label="Rotate annotation"
+              onClick={() =>
+                patch({ rotation: (edit.draft.rotation + 90) % 360 })
+              }
+            >
+              <RotateCw size={15} />
+            </button>
+          )}
+          <small>
+            {edit.draft.points.length > 1
+              ? "Drag to move · Pull a handle to resize"
+              : "Drag to move · Set size in points"}
+          </small>
+          <span />
+          <button
+            type="button"
+            title="Delete selected annotation · Delete or Backspace"
+            aria-label="Delete selected annotation"
+            className="deleteMark"
+            disabled={!canDelete}
+            onClick={deleteSelected}
+          >
+            <Trash2 size={15} />
+            Delete
+          </button>
+          <button
+            title="Cancel edit"
+            onClick={() => {
+              setEdit(undefined);
               warn("");
             }}
           >
-            <option value="">
-              {sheets.length
-                ? "Select a drawing"
-                : "Save a sheet in Design first"}
-            </option>
-            {sheets.map((s) => (
-              <option value={s.id} key={s.id}>
-                {s.title} · v{s.version}
+            Cancel
+          </button>
+          <button
+            className="primary"
+            title="Apply edit"
+            disabled={!dirty}
+            onClick={() => apply()}
+          >
+            <Check size={14} />
+            Apply edit
+          </button>
+        </fieldset>
+      ) : (
+        <div className="inkRow controls">
+          <input
+            type="color"
+            aria-label="Markup color"
+            value={color}
+            onChange={(e) => paint(e.target.value)}
+          />
+          <select
+            aria-label="Stroke width"
+            value={size}
+            onChange={(e) => width(Number(e.target.value))}
+          >
+            {[1, 2, 3, 4, 6, 9].map((n) => (
+              <option key={n} value={n}>
+                {n} pt
               </option>
             ))}
           </select>
-        )}
-        <small>
-          {hidden
-            ? "Markups hidden"
-            : problem ||
-              {
-                pen: "Draw on the page",
-                label: "Click to place",
-                symbol: "Click to place",
-                callout: "Drag from target to text",
-                cad: "Drag to fit a copy",
-              }[kind] ||
-              (kind ? "Drag on the page" : "Choose a tool")}
-        </small>
-        <span />
-        <button
-          title="Undo annotation"
-          aria-label="Undo annotation"
-          disabled={!latest || !!pending}
-          onClick={() => remove(latest)}
-        >
-          <Undo2 size={16} />
-        </button>
-        <button
-          title="Redo annotation"
-          aria-label="Redo annotation"
-          disabled={!redo || !!pending}
-          onClick={() => remove(redo, false)}
-        >
-          <Redo2 size={16} />
-        </button>
-        <button
-          title="Refresh markups"
-          aria-label="Refresh markups"
-          onClick={() => refresh((x) => x + 1)}
-        >
-          <RefreshCw size={15} />
-        </button>
-        <button onClick={() => show("Page markup")}>
-          Marks ({pageMarks.length})
-        </button>
-        <small>{status}</small>
-      </div>
+          {["label", "dimension", "callout"].includes(kind) && (
+            <input
+              maxLength={180}
+              aria-label="Annotation text"
+              placeholder={
+                kind === "dimension" ? "Dimension and units" : "Enter text"
+              }
+              value={text}
+              onChange={(e) => {
+                type(e.target.value);
+                warn("");
+              }}
+            />
+          )}
+          {kind === "symbol" && (
+            <select
+              aria-label="CAD symbol"
+              value={symbol}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {[...new Set(library.map((x) => x.group))].map((group) => (
+                <optgroup key={group} label={group}>
+                  {library
+                    .filter((x) => x.group === group)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          )}
+          {kind === "cad" && (
+            <select
+              aria-label="Saved CAD drawing"
+              value={drawing}
+              onChange={(e) => {
+                pick(e.target.value);
+                warn("");
+              }}
+            >
+              <option value="">
+                {sheets.length
+                  ? "Select a drawing"
+                  : "Save a sheet in Design first"}
+              </option>
+              {sheets.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.title} · v{s.version}
+                </option>
+              ))}
+            </select>
+          )}
+          <small>
+            {hidden
+              ? "Markups hidden"
+              : tool === "edit"
+                ? "Select a mark on the page or in Marks"
+                : problem ||
+                  {
+                    pen: "Draw on the page",
+                    label: "Click to place",
+                    symbol: "Click to place",
+                    callout: "Drag from target to text",
+                    cad: "Drag to fit a copy",
+                  }[kind] ||
+                  (kind ? "Drag on the page" : "Choose a tool")}
+          </small>
+          <span />
+          <button
+            title="Undo annotation"
+            aria-label="Undo annotation"
+            disabled={!!pending || (tool === "edit" ? !deleted : !latest)}
+            onClick={() => (tool === "edit" ? undoDelete() : remove(latest))}
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            title="Redo annotation"
+            aria-label="Redo annotation"
+            disabled={!redo || !!pending}
+            onClick={() => remove(redo, false)}
+          >
+            <Redo2 size={16} />
+          </button>
+          <button
+            title="Refresh markups"
+            aria-label="Refresh markups"
+            onClick={() => refresh((x) => x + 1)}
+          >
+            <RefreshCw size={15} />
+          </button>
+          <button onClick={() => show("Page markup")}>
+            Marks ({pageMarks.length})
+          </button>
+          {revert &&
+            pageMarks.some(
+              (m) =>
+                m.id === revert.original.id &&
+                m.version === revert.original.version,
+            ) && (
+              <button
+                title="Revert last edit"
+                disabled={!!pending}
+                onClick={() => apply(revert)}
+              >
+                Revert edit
+              </button>
+            )}
+          {deleted && (
+            <div role="status" className="restoreMark">
+              Annotation deleted
+              <button
+                disabled={!!pending}
+                title="Undo deletion · Ctrl or ⌘ Z"
+                aria-label="Undo deletion"
+                onClick={undoDelete}
+              >
+                <Undo2 size={14} />
+                Undo
+              </button>
+            </div>
+          )}
+          <small>{status}</small>
+        </div>
+      )}
       {fault && (
         <small className="alert" role="alert">
           {fault}
@@ -455,12 +735,21 @@ export function useMarkup({
             <small> · {m.display_name}</small>
           </div>
           <span />
+          {write && canRemove(m) && (
+            <button
+              title="Edit annotation"
+              aria-label="Edit annotation"
+              onClick={() => select(m, view!)}
+            >
+              <PencilLine size={15} />
+            </button>
+          )}
           {canRemove(m) && (
             <button
               title="Remove annotation"
               aria-label="Remove annotation"
               disabled={!!pending}
-              onClick={() => remove(m)}
+              onClick={() => remove(m, true, true)}
             >
               <Trash2 size={15} />
             </button>
@@ -471,7 +760,7 @@ export function useMarkup({
       {fault && <small className="alert">{fault}</small>}
     </div>
   );
-  async function download(mode: string, pins: boolean) {
+  async function download(mode: string, pins: boolean, orient: boolean) {
     if (!view || exporting) return;
     const f = (w as Workspace).files.find((f) => f.id === view.file_id)!;
     busy(true);
@@ -491,6 +780,7 @@ export function useMarkup({
           latest,
           mode === "page",
           pins,
+          orient ? rotation : undefined,
         );
       }
       const a = document.createElement("a");
@@ -516,7 +806,7 @@ export function useMarkup({
       onSubmit={(e) => {
         e.preventDefault();
         const d = new FormData(e.currentTarget);
-        download(String(d.get("mode")), d.has("pins"));
+        download(String(d.get("mode")), d.has("pins"), d.has("orient"));
       }}
     >
       <b>{w?.files.find((f) => f.id === view?.file_id)?.file_name}</b>
@@ -528,6 +818,10 @@ export function useMarkup({
       <label>
         <input type="checkbox" name="pins" defaultChecked />
         Include numbered issued locations on marked copies
+      </label>
+      <label>
+        <input type="checkbox" name="orient" />
+        Apply my saved page rotations to marked copies
       </label>
       <small>
         Annotated copies include saved team markup for this submission. Check
@@ -545,6 +839,17 @@ export function useMarkup({
   );
   return {
     buttons,
+    startEdit,
+    editor,
+    editing: !!edit,
+    deleteSelected,
+    canDelete,
+    undoDelete,
+    canUndoDelete: !!deleted && tool === "edit" && opened && !edit,
+    cancelEdit: () => {
+      setEdit(undefined);
+      warn("");
+    },
     panel,
     inventory,
     exporter,

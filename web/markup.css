@@ -144,3 +144,22 @@
     display: none;
   }
 }
+.editRow {
+  margin: 0;
+  border: 0;
+  font-size: 12px;
+  min-inline-size: 0;
+}
+.editRow b {
+  color: #115a9c;
+  margin-inline: 4px;
+}
+.editRow button.primary {
+  background: #0969b6;
+  color: white;
+  padding-inline: 10px;
+}
+.editRow input[aria-label="Edit text"] {
+  flex: 1;
+  min-width: 115px;
+}

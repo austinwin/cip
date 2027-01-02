@@ -5,6 +5,7 @@ import React, {
   lazy,
   Suspense,
 } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   Layers,
@@ -19,6 +20,7 @@ import {
   Square,
   MoveUpRight,
   TextSelect,
+  MousePointer2,
   RotateCw,
   Maximize,
   Undo2,
@@ -87,6 +89,7 @@ import "./style.css";
 import { Discussion, Quote, Editor, NewComment } from "./Discussion";
 import { roles, UsersPanel } from "./Users";
 import { Portfolio, ProjectFields } from "./Portfolio";
+import { useFloating, WindowSlot, type Edge } from "./Floating";
 import { FileTabs, useDocuments } from "./FileTabs";
 import { useMarkup } from "./Markup";
 import { useTabs } from "./Tabs";
@@ -467,28 +470,63 @@ function Desk({ pid, me, head, account, conf }) {
   const root = "p/" + pid,
     base = "/api/" + root,
     store = "draft-" + pid + me.id;
+  const floats = useFloating("windows:" + pid + ":" + me.id);
+  const splitKey = "drawings:" + pid + ":" + me.id;
+  const [savedSplit] = state(() => {
+    try {
+      return JSON.parse(localStorage.getItem(splitKey) || "{}") || {};
+    } catch {
+      return {};
+    }
+  });
+  const [stacked, stack] = state(!!savedSplit.stacked);
   const [w, set] = state<Workspace>(),
     [error, fail] = state(""),
     [status, say] = state("Saved"),
-    docs = useDocuments("files:" + pid + ":" + me.id),
+    docs = useDocuments("files:" + pid + ":" + me.id, floats),
     views = docs.views,
     [side, activate] = state(0),
-    [split, divide] = state(false),
-    [ratio, resize] = state(50);
+    [split, divide] = state(
+      !!savedSplit.split && !location.pathname.split("/")[4],
+    ),
+    [ratio, resize] = state<number>(
+      savedSplit.ratio >= 20 && savedSplit.ratio <= 80 ? savedSplit.ratio : 50,
+    );
+  effect(() => {
+    try {
+      localStorage.setItem(splitKey, JSON.stringify({ split, stacked, ratio }));
+    } catch {}
+  }, [split, stacked, ratio]);
   const entry = location.pathname.split("/")[3];
+
   const tabs = useTabs(
     "tabs:" + me.id + ":" + pid,
     ["pm", "reviewer"].includes(me.projects.find((x) => x.id === pid)?.role),
     entry,
+    floats,
   );
-  const log = tabs.visible.includes("log"),
-    cad = tabs.focus === "cad";
+  const log = tabs.visible.includes("log") || tabs.detached("log"),
+    cad = tabs.focus === "cad" || tabs.detached("cad");
   const showLog = (v: boolean) => tabs.open(v ? "log" : "review");
-  const layout = useWorkbench(me.id + ":" + pid, tabs.dual);
+  const layout = useWorkbench(
+    me.id + ":" + pid,
+    tabs.dual && !tabs.detached("review"),
+    floats,
+  );
   const { left, tree, right, thread, register, table } = layout;
+  const [dialogWindow, owner] = state<Window>();
+  function show(name: string) {
+    if (name && !dialog)
+      owner(
+        [...floats.windows.values()].find(
+          (w) => !w.closed && w.document.hasFocus(),
+        ),
+      );
+    setDialog(name);
+  }
   const [tool, use] = state("pan"),
     [hidden, hide] = state(false),
-    [dialog, show] = state(""),
+    [dialog, setDialog] = state(""),
     [open, expand] = state(""),
     [filter, queue] = state("all");
   const [item, select] = state(""),
@@ -570,7 +608,13 @@ function Desk({ pid, me, head, account, conf }) {
     let live = true;
     const version = w.issues.reduce((n, i) => n + i.version, 0);
     async function check() {
-      if (document.hidden) return;
+      if (
+        document.hidden &&
+        ![...floats.windows.values()].some(
+          (win) => !win.closed && !win.document.hidden,
+        )
+      )
+        return;
       try {
         const a = await api(root + "/activity");
         if (!live) return;
@@ -637,7 +681,12 @@ function Desk({ pid, me, head, account, conf }) {
       last = Date.now();
     };
     const timer = setInterval(() => {
-      const pause = Date.now() - last > 120000 || document.hidden;
+      const pause =
+        Date.now() - last > 120000 ||
+        (document.hidden &&
+          ![...floats.windows.values()].some(
+            (win) => !win.closed && !win.document.hidden,
+          ));
       api("command", {
         action: pause ? "pause" : "beat",
         project_id: pid,
@@ -651,10 +700,12 @@ function Desk({ pid, me, head, account, conf }) {
     }, 30000);
     window.addEventListener("pointermove", active);
     window.addEventListener("keydown", active);
+    window.addEventListener("satelliteActive", active);
     return () => {
       clearInterval(timer);
       window.removeEventListener("pointermove", active);
       window.removeEventListener("keydown", active);
+      window.removeEventListener("satelliteActive", active);
     };
   }, [clock?.id]);
   function from(a: Anchor, focus = true): View {
@@ -693,8 +744,10 @@ function Desk({ pid, me, head, account, conf }) {
     fail,
     show,
     split,
+    rotation: docs.rotation,
   });
   function go(v: View, n = side, push = true) {
+    if (v.page_id && v.page_id !== views[n]?.page_id) v = docs.orient(v);
     docs.move(n, v, push);
     focusFile(v, n);
   }
@@ -722,12 +775,19 @@ function Desk({ pid, me, head, account, conf }) {
   effect(() => {
     const key = (e: KeyboardEvent) => {
       if (
-        tabs.focus !== "review" ||
-        !tabs.visible.length ||
+        (e.currentTarget === window &&
+          (floats.active
+            ? ["cad", "log"].includes(floats.active)
+            : tabs.focus !== "review")) ||
+        dialog ||
         document.querySelector("dialog[open]")
       )
         return;
       if (e.key === "Escape") {
+        if (ink.editing) {
+          ink.cancelEdit();
+          return;
+        }
         show("");
         use("pan");
         match("");
@@ -742,8 +802,30 @@ function Desk({ pid, me, head, account, conf }) {
         )
       )
         return;
+      if (
+        (e.target as HTMLElement).isContentEditable ||
+        e.defaultPrevented ||
+        e.isComposing
+      )
+        return;
+      if (
+        ink.canDelete &&
+        (e.key === "Delete" || e.key === "Backspace") &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey
+      ) {
+        e.preventDefault();
+        if (!e.repeat) ink.deleteSelected();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "z") {
         e.preventDefault();
+        if (ink.editing) return;
+        if (ink.canUndoDelete && !e.shiftKey) {
+          void ink.undoDelete();
+          return;
+        }
         if (ink.template) {
           if (e.shiftKey) ink.redo();
           else ink.undo();
@@ -754,11 +836,27 @@ function Desk({ pid, me, head, account, conf }) {
         tree(true);
         setTimeout(() => input.current?.focus(), 10);
       } else if (e.key.toLowerCase() === "p" && internal) use("point");
+      else if (
+        e.key.toLowerCase() === "v" &&
+        internal &&
+        page &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      )
+        ink.startEdit();
       else if (e.key === "ArrowRight") turn(1);
       else if (e.key === "ArrowLeft") turn(-1);
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    const targets = [
+      window,
+      ...[...floats.windows]
+        .filter(([id]) => id !== "cad" && id !== "log")
+        .map(([, win]) => win),
+    ];
+    targets.forEach((win) => win.addEventListener("keydown", key));
+    return () =>
+      targets.forEach((win) => win.removeEventListener("keydown", key));
   });
   effect(() => {
     let valid = true;
@@ -1002,6 +1100,20 @@ function Desk({ pid, me, head, account, conf }) {
       .then(() => say("Link copied"))
       .catch(bad);
   }
+  function dockFile(n: number, i: number, edge?: Edge, whole = false) {
+    const dest = edge === "bottom" || edge === "right" ? 1 : 0;
+    const view = docs.groups[n].items[i].view;
+    docs.transfer(n, i, dest, undefined, split || !edge, whole);
+    if (edge) {
+      stack(edge === "top" || edge === "bottom");
+      divide(true);
+    }
+    focusFile(view, dest);
+  }
+  function detachFile(n: number, i: number, id: string) {
+    docs.transfer(n, i, -1, id);
+    activate(docs.groups.length);
+  }
   function closeDrawing(n: number) {
     if (!split) {
       go(fresh(sid), n);
@@ -1038,7 +1150,7 @@ function Desk({ pid, me, head, account, conf }) {
       <div
         key={n}
         className={"pane " + (n === side ? "focused" : "")}
-        style={{ flex: split ? (n === 0 ? ratio : 100 - ratio) : 1 }}
+        style={{ flex: split && n < 2 ? (n === 0 ? ratio : 100 - ratio) : 1 }}
         onPointerDownCapture={() => activate(n)}
       >
         <div className="tab">
@@ -1057,6 +1169,33 @@ function Desk({ pid, me, head, account, conf }) {
             data={data}
             n={n}
             focus={(v) => focusFile(v, n)}
+            drag={(e, i) => {
+              const id = "file-" + docs.groups[n].items[i].key;
+              if (n >= 2 && docs.groups[n].items.length === 1) {
+                floats.drag(
+                  e,
+                  docs.groups[n].floating!,
+                  (edge) => dockFile(n, i, edge, true),
+                  true,
+                );
+                return;
+              }
+              floats.drag(
+                e,
+                id,
+                (edge) => dockFile(n, i, edge),
+                false,
+                () => detachFile(n, i, id),
+              );
+            }}
+            detach={(i) => {
+              const whole = n >= 2 && docs.groups[n].items.length === 1;
+              const id = whole
+                ? docs.groups[n].floating!
+                : "file-" + docs.groups[n].items[i].key;
+              if (!whole) detachFile(n, i, id);
+              floats.open(id, true);
+            }}
           />
           {pg && (
             <button
@@ -1072,7 +1211,7 @@ function Desk({ pid, me, head, account, conf }) {
               {sheetThreads(v).size}
             </button>
           )}
-          {(split || v.file_id || v.kind === "map") && (
+          {n < 2 && (split || v.file_id || v.kind === "map") && (
             <Icon
               title={
                 split
@@ -1115,6 +1254,7 @@ function Desk({ pid, me, head, account, conf }) {
             tool={tool.startsWith("ink:") && !ink.template ? "pan" : tool}
             template={ink.template}
             strokes={ink.marks(v)}
+            editor={ink.editor(v)}
             onInk={(m) => ink.add(v, m)}
             onPick={(a) => pick(a.issue_id!, a, n, false)}
             canMove={(a) =>
@@ -1206,6 +1346,41 @@ function Desk({ pid, me, head, account, conf }) {
               click={() => turn(1, n)}
             />
             {pg.ocr && "OCR"}
+            {(v.rotation !== 0 || docs.rotation(v) !== undefined) && (
+              <>
+                <button
+                  title="Remember this orientation for this page on this device"
+                  aria-label="Save page rotation"
+                  disabled={docs.rotation(v) === v.rotation}
+                  onClick={() => {
+                    try {
+                      docs.remember(v);
+                      say("Rotation saved");
+                    } catch {
+                      fail("Allow local storage to remember rotation.");
+                    }
+                  }}
+                >
+                  <RotateCw size={14} />
+                  {v.rotation}°{" "}
+                  {docs.rotation(v) === v.rotation ? "saved" : "· Save"}
+                </button>
+                <button
+                  title="Clear saved rotation and restore original orientation"
+                  aria-label="Reset page rotation"
+                  onClick={() => {
+                    try {
+                      docs.remember(v, true);
+                      say("Original rotation");
+                    } catch {
+                      fail("Could not clear rotation.");
+                    }
+                  }}
+                >
+                  Reset
+                </button>
+              </>
+            )}
             <span />
             {internal && (
               <button
@@ -1717,6 +1892,11 @@ function Desk({ pid, me, head, account, conf }) {
   return (
     <>
       <Tooltips />
+      {[...floats.windows].map(
+        ([id, win]) =>
+          !win.closed && createPortal(<Tooltips />, win.document.body, id),
+      )}
+      {floats.overlay}
       <header className="projectHeader">
         {head}
         {nav}
@@ -1745,1081 +1925,1228 @@ function Desk({ pid, me, head, account, conf }) {
         {account}
       </header>
       <div
-        className={tabs.dual ? "workspaces dual" : "workspaces"}
+        className={
+          tabs.dual
+            ? "workspaces dual" + (tabs.stacked ? " stacked" : "")
+            : "workspaces"
+        }
         style={tabs.style}
       >
         {tabs.empty}
         {tabs.divider}
-        {internal && tabs.mounted && (
-          <div {...tabs.pane("cad")}>
-            <Suspense
-              fallback={<div className="empty">Opening design workspace…</div>}
-            >
-              <Design
-                active={cad}
-                dual={tabs.dual}
-                comment={newComment}
-                discussions={designThreads}
-                showDrawing={showDrawing}
-                requested={requested}
-                root={root}
-                userId={me.id}
-                project={me.projects.find((x) => x.id === pid)?.title}
-              />
-            </Suspense>
-          </div>
-        )}
-        <div className="review" {...tabs.pane("review")}>
-          <div
-            className="ribbon"
-            role="toolbar"
-            aria-label="Review tools"
-            data-collapsed={layout.collapsed}
-          >
-            <div className="ribbonGroup" data-caption="Workspace">
-              <Icon
-                title="Toggle files"
-                active={left}
-                icon={PanelLeft}
-                click={() => {
-                  if (layout.narrow) thread(false);
-                  tree(!left);
-                }}
-              />
-              <Icon
-                title="Toggle thread"
-                icon={PanelRight}
-                active={right}
-                click={() => {
-                  if (layout.narrow) tree(false);
-                  thread(!right);
-                }}
-              />
-              <Icon
-                title="Toggle issue register"
-                icon={Table2}
-                active={register}
-                click={() => table(!register)}
-              />
-              {layout.menu}
-            </div>
-            <div className="ribbonGroup" data-caption="Navigate">
-              <Icon icon={ArrowLeft} title="Back" click={() => history(true)} />
-              <Icon
-                icon={ArrowRight}
-                title="Forward"
-                click={() => history(false)}
-              />
-            </div>
-            <div className="ribbonGroup" data-caption="Review">
-              {[
-                ["pan", "Pan", Hand],
-                ["text", "Select text", TextSelect],
-                ["point", "Pin (P)", Pin],
-                ["box", "Rectangle", Square],
-                ["arrow", "Arrow", MoveUpRight],
-              ].map(([key, title, I]: any, j) => (
-                <Icon
-                  key={key}
-                  caption={["Pan", "Text", "Pin", "Box", "Arrow"][j]}
-                  disabled={!page || (j > 1 && !internal)}
-                  title={title}
-                  icon={I}
-                  active={tool === key}
-                  click={() => {
-                    if (layout.narrow) {
-                      tree(false);
-                      thread(false);
-                    }
-                    use(key);
-                  }}
-                />
-              ))}
-              <Icon
-                title="Undo markup"
-                icon={Undo2}
-                disabled={!draft?.anchors.length}
-                click={undo}
-              />
-              <Icon
-                title="Toggle annotations"
-                icon={hidden ? EyeOff : Eye}
-                click={() => hide(!hidden)}
-              />
-            </div>
-            <div className="ribbonGroup" data-caption="View">
-              <Icon
-                title="Zoom out"
-                disabled={!page}
-                icon={Minus}
-                click={() =>
-                  go({ ...view, zoom: Math.max(0.5, view.zoom / 1.25) })
-                }
-              />
-              <button
-                title="Fit page"
-                disabled={!page}
-                aria-label="Fit page"
-                onClick={() =>
-                  go({ ...view, zoom: 1, center: undefined, focus: undefined })
+        {internal &&
+          tabs.mounted &&
+          tabs.slot(
+            "cad",
+            <div {...tabs.pane("cad")}>
+              <Suspense
+                fallback={
+                  <div className="empty">Opening design workspace…</div>
                 }
               >
-                {Math.round(view.zoom * 100)}%
-              </button>
-              <Icon
-                title="Zoom in"
-                disabled={!page}
-                icon={Plus}
-                click={() =>
-                  go({ ...view, zoom: Math.min(10, view.zoom * 1.25) })
-                }
-              />
-              <Icon
-                title="Rotate"
-                disabled={!page}
-                icon={RotateCw}
-                click={() =>
-                  go({ ...view, rotation: (view.rotation + 90) % 360 })
-                }
-              />
-              <Icon
-                title="Split view"
-                caption="Split"
-                icon={Columns2}
-                active={split}
-                click={() => {
-                  divide(!split);
-                  activate(0);
-                }}
-              />
-              <Icon
-                title="Full screen"
-                icon={Maximize}
-                click={() =>
-                  document.fullscreenElement
-                    ? document.exitFullscreen()
-                    : document.documentElement.requestFullscreen()
-                }
-              />
-            </div>
-            {ink.buttons && (
-              <div className="ribbonGroup" data-caption="Annotate">
-                {ink.buttons}
-              </div>
-            )}
-            <div className="ribbonEnd">
-              <small className="saved">
-                {status === "Saved" && <CloudCheck size={16} />} {status}
-              </small>
-              <Icon
-                title="Refresh"
-                icon={RefreshCw}
-                click={() =>
-                  read()
-                    .then(() => {
-                      fail("");
-                      say("Refreshed");
-                    })
-                    .catch(bad)
-                }
-              />
-              {internal && (
-                <Icon
-                  title="New comment"
-                  caption="Comment"
-                  icon={MessageSquareText}
-                  click={() => newComment()}
+                <Design
+                  active={
+                    tabs.detached("cad")
+                      ? floats.active === "cad" || floats.windows.has("cad")
+                      : cad && !floats.active
+                  }
+                  dual={tabs.dual}
+                  comment={newComment}
+                  discussions={designThreads}
+                  showDrawing={showDrawing}
+                  requested={requested}
+                  root={root}
+                  userId={me.id}
+                  project={me.projects.find((x) => x.id === pid)?.title}
                 />
-              )}
-              {internal && (
-                <button
-                  className="primary"
-                  aria-label="New issue"
-                  title="New issue"
-                  disabled={!!draft || !!reply}
-                  onClick={() => {
-                    begin();
-                    use("point");
-                  }}
-                >
-                  <Plus size={16} />
-                  <span>New issue</span>
-                </button>
-              )}
-            </div>
-            <button
-              className="fold"
-              aria-expanded={!layout.collapsed}
-              title={layout.collapsed ? "Expand ribbon" : "Collapse ribbon"}
-              aria-label={
-                layout.collapsed ? "Expand ribbon" : "Collapse ribbon"
-              }
-              onClick={layout.collapse}
+              </Suspense>
+            </div>,
+          )}
+        {tabs.slot(
+          "review",
+          <div className="review" {...tabs.pane("review")}>
+            <div
+              className="ribbon"
+              role="toolbar"
+              aria-label="Review tools"
+              data-collapsed={layout.collapsed}
             >
-              {layout.collapsed ? (
-                <>
-                  <ChevronDown size={16} />
-                  Tools
-                </>
-              ) : (
-                <ChevronUp size={16} />
-              )}
-            </button>
-          </div>
-          {layout.frame(
-            <main className="center">
-              {ink.panel}
-              {ink.failed}
-              <div className="panes">
-                {pane(views[0], 0)}
-                {split && (
-                  <>
-                    <div
-                      className="handle"
-                      role="separator"
-                      aria-label="Resize drawing split"
-                      aria-orientation="vertical"
-                      aria-valuemin={20}
-                      aria-valuemax={80}
-                      aria-valuenow={Math.round(ratio)}
-                      tabIndex={0}
-                      onDoubleClick={() => resize(50)}
-                      onKeyDown={(e) => {
-                        if (
-                          ["ArrowLeft", "ArrowRight", "Home"].includes(e.key)
-                        ) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          resize(
-                            e.key === "Home"
-                              ? 50
-                              : Math.max(
-                                  20,
-                                  Math.min(
-                                    80,
-                                    ratio + (e.key === "ArrowLeft" ? -2 : 2),
-                                  ),
-                                ),
-                          );
-                        }
-                      }}
-                      onPointerDown={(e) =>
-                        e.currentTarget.setPointerCapture(e.pointerId)
-                      }
-                      onPointerMove={(e) => {
-                        if (e.buttons) {
-                          const r =
-                            e.currentTarget.parentElement!.getBoundingClientRect();
-                          resize(
-                            Math.max(
-                              20,
-                              Math.min(
-                                80,
-                                (100 * (e.clientX - r.left)) / r.width,
-                              ),
-                            ),
-                          );
-                        }
-                      }}
-                    />
-                    {pane(views[1], 1)}
-                  </>
-                )}
+              <div className="ribbonGroup" data-caption="Workspace">
+                <Icon
+                  title="Toggle files"
+                  active={left}
+                  icon={PanelLeft}
+                  click={() => {
+                    if (layout.narrow) thread(false);
+                    tree(!left);
+                  }}
+                />
+                <Icon
+                  title="Toggle thread"
+                  icon={PanelRight}
+                  active={right}
+                  click={() => {
+                    if (layout.narrow) tree(false);
+                    thread(!right);
+                  }}
+                />
+                <Icon
+                  title="Toggle issue register"
+                  icon={Table2}
+                  active={register}
+                  click={() => table(!register)}
+                />
+                {layout.menu}
               </div>
-            </main>,
-            {
-              files: (
-                <aside className="files">
-                  <div className="submissionTools">
-                    <select
-                      aria-label="Submission"
-                      value={sid}
-                      onChange={(e) => {
-                        go(fresh(e.target.value));
-                        search("");
-                      }}
-                    >
-                      {data.submissions.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {sName(s)}
-                        </option>
-                      ))}
-                    </select>
-                    {pm && (
-                      <Icon
-                        title="Upload"
-                        icon={Upload}
-                        click={() => show("Documents")}
-                      />
-                    )}
-                  </div>
-                  <div className="find">
-                    <Search size={15} />
-                    <input
-                      ref={input}
-                      placeholder="Find sheet or text"
-                      aria-label="Find sheet or text"
-                      value={query}
-                      onChange={(e) => search(e.target.value)}
-                    />
-                    {!query && <kbd>/</kbd>}
-                    {query && (
-                      <Icon title="Clear" icon={X} click={() => search("")} />
-                    )}
-                  </div>
-                  {pageCount > 0 && internal && (
-                    <div className="progress">
-                      <div className="row">
-                        Pages reviewed
-                        <span />
-                        <b>
-                          {reviewed} / {pageCount}
-                        </b>
-                      </div>
-                      <progress max={pageCount} value={reviewed} />
-                    </div>
-                  )}
-                  <div className="scroll">
-                    {query && !hits.length && !pending && (
-                      <p className="noHits">No matching pages</p>
-                    )}
-                    {pending && (
-                      <p className="hint">Indexing · Search incomplete</p>
-                    )}
-                    {canSeed && (
-                      <button
-                        className="primary"
-                        onClick={() =>
-                          run(
-                            {
-                              action: "sampleIssues",
-                              submission_id: data.submissions[0].id,
-                            },
-                            () => location.reload(),
-                          )
-                        }
-                      >
-                        Load issues 18 & 19
-                      </button>
-                    )}
-                    {query
-                      ? hits.map((h) => {
-                          const pg = data.pages.find((x) => x.id === h.id),
-                            f =
-                              files.find((x) => x.id === pg?.file_id) ||
-                              data.files.find((x) => x.id === pg?.file_id);
-                          return (
-                            pg &&
-                            f && (
-                              <button
-                                key={h.id}
-                                className="hit"
-                                onClick={() => {
-                                  if (layout.narrow) tree(false);
-                                  go(
-                                    fresh(f.submission_id, pg),
-                                    view.page_id && !layout.narrow ? 1 : side,
-                                  );
-                                }}
-                              >
-                                {label(pg)} · p. {pg.page_no}
-                                <small>{h.excerpt}</small>
-                              </button>
-                            )
-                          );
-                        })
-                      : files.map((f) => (
-                          <React.Fragment key={f.id}>
-                            <button
-                              className="file"
-                              aria-expanded={open === f.id}
-                              onClick={() => openFile(f)}
-                            >
-                              {open === f.id ? (
-                                <ChevronDown size={14} />
-                              ) : (
-                                <ChevronRight size={14} />
-                              )}
-                              {f.kind === "pdf" ? (
-                                <FileText size={16} />
-                              ) : (
-                                <Box size={16} />
-                              )}
-                              {f.slot}
-                              <span />
-                              <small>{f.pages || ""}</small>
-                            </button>
-                            {f.processing !== "ready" && (
-                              <p>
-                                {f.processing} · {filePages(f.id).length}/
-                                {f.pages || "?"} {f.error}
-                                {pm && f.processing === "failed" && (
-                                  <button
-                                    onClick={() =>
-                                      run({ action: "retry", file_id: f.id })
-                                    }
-                                  >
-                                    Retry
-                                  </button>
-                                )}
-                              </p>
-                            )}
-                            {f.id === open &&
-                              f.processing === "ready" &&
-                              filePages(f.id).map((pg) => (
-                                <div
-                                  key={pg.id}
-                                  ref={(el) => {
-                                    if (
-                                      el &&
-                                      pg.id === page?.id &&
-                                      el.parentElement?.dataset.last !== pg.id
-                                    ) {
-                                      el.parentElement!.dataset.last = pg.id;
-                                      el.scrollIntoView({ block: "center" });
-                                    }
-                                  }}
-                                  className={
-                                    "page row " +
-                                    (pg.id === page?.id ? "sel" : "")
-                                  }
-                                >
-                                  <button
-                                    onClick={() => {
-                                      go(fresh(sid, pg));
-                                      if (layout.narrow) tree(false);
-                                    }}
-                                    title={
-                                      f.file_name + " · " + pg.printed_label
-                                    }
-                                  >
-                                    <img
-                                      loading="lazy"
-                                      src={base + "/thumb/" + pg.id}
-                                    />
-                                    <b>{label(pg)}</b>
-                                    {complete(pg) && <Check size={12} />}
-                                  </button>
-                                  <span />
-                                  <button
-                                    className="openAnother"
-                                    title="Open in new file tab"
-                                    aria-label={
-                                      "Open page " + pg.page_no + " in new tab"
-                                    }
-                                    onClick={() => {
-                                      const next = fresh(sid, pg);
-                                      docs.duplicate(side, next);
-                                      focusFile(next, side);
-                                      if (layout.narrow) tree(false);
-                                    }}
-                                  >
-                                    <Plus size={15} />
-                                  </button>
-                                  <small>p. {pg.page_no}</small>
-                                  {pg.id === page?.id && internal && (
-                                    <Icon
-                                      title="Correct index"
-                                      icon={Pencil}
-                                      click={() => show("Correct index")}
-                                    />
-                                  )}
-                                </div>
-                              ))}
-                          </React.Fragment>
-                        ))}
-                    {!files.length && (
-                      <button onClick={() => show("Documents")}>
-                        Manage documents
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    className="outline"
-                    onClick={() => {
-                      if (layout.narrow) tree(false);
-                      go({ ...fresh(sid), kind: "map" });
+              <div className="ribbonGroup" data-caption="Navigate">
+                <Icon
+                  icon={ArrowLeft}
+                  title="Back"
+                  click={() => history(true)}
+                />
+                <Icon
+                  icon={ArrowRight}
+                  title="Forward"
+                  click={() => history(false)}
+                />
+              </div>
+              <div className="ribbonGroup" data-caption="Review">
+                {internal && (
+                  <Icon
+                    title="Select markup (V)"
+                    icon={MousePointer2}
+                    active={tool === "edit"}
+                    disabled={!page}
+                    click={ink.startEdit}
+                  />
+                )}
+                {[
+                  ["pan", "Pan", Hand],
+                  ["text", "Select text", TextSelect],
+                  ["point", "Pin (P)", Pin],
+                  ["box", "Rectangle", Square],
+                  ["arrow", "Arrow", MoveUpRight],
+                ].map(([key, title, I]: any, j) => (
+                  <Icon
+                    key={key}
+                    caption={["Pan", "Text", "Pin", "Box", "Arrow"][j]}
+                    disabled={!page || (j > 1 && !internal)}
+                    title={title}
+                    icon={I}
+                    active={tool === key}
+                    click={() => {
+                      if (layout.narrow) {
+                        tree(false);
+                        thread(false);
+                      }
+                      use(key);
                     }}
-                  >
-                    <MapIcon size={16} />
-                    Site map <span />
-                    <ArrowUpRight size={15} />
-                  </button>
-                </aside>
-              ),
-              issues: (
-                <div className="register">
-                  <div className="row">
-                    <small>{showIssues.length} issues</small>
-                    <span />
-                    <select
-                      aria-label="Queue"
-                      value={filter}
-                      onChange={(e) => {
-                        queue(e.target.value);
-                        table(true);
-                      }}
-                    >
-                      <option value="all">All issues</option>
-                      {Object.entries({ ...badge, unmatched: "Unmatched" }).map(
-                        ([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                    <Icon
-                      title="Open comments log"
-                      icon={ArrowUpRight}
-                      click={() => showLog(true)}
-                    />
-                  </div>
-                  {register && (
-                    <div className="grid">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>ID</th>
-                            <th>Comment</th>
-                            <th>Assigned to</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {showIssues.map((i) => (
-                            <tr
-                              className={item === i.id ? "sel" : ""}
-                              key={i.id}
-                              tabIndex={0}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") pick(i.id);
-                              }}
-                              onClick={() => pick(i.id)}
-                            >
-                              <td>#{i.number}</td>
-                              <td title={i.body}>{i.body}</td>
-                              <td>{userName(i.assigned_to)}</td>
-                              <td>
-                                <small className={"badge " + i.status}>
-                                  {badge[i.status]}
-                                </small>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      {!showIssues.length && <p>No issues in this queue.</p>}
-                    </div>
-                  )}
+                  />
+                ))}
+                <Icon
+                  title={
+                    ink.canUndoDelete
+                      ? "Undo deleted annotation"
+                      : "Undo markup"
+                  }
+                  icon={Undo2}
+                  disabled={!draft?.anchors.length && !ink.canUndoDelete}
+                  click={ink.canUndoDelete ? ink.undoDelete : undo}
+                />
+                <Icon
+                  title="Toggle annotations"
+                  icon={hidden ? EyeOff : Eye}
+                  click={() => hide(!hidden)}
+                />
+              </div>
+              <div className="ribbonGroup" data-caption="View">
+                <Icon
+                  title="Zoom out"
+                  disabled={!page}
+                  icon={Minus}
+                  click={() =>
+                    go({ ...view, zoom: Math.max(0.5, view.zoom / 1.25) })
+                  }
+                />
+                <button
+                  title="Fit page"
+                  disabled={!page}
+                  aria-label="Fit page"
+                  onClick={() =>
+                    go({
+                      ...view,
+                      zoom: 1,
+                      center: undefined,
+                      focus: undefined,
+                    })
+                  }
+                >
+                  {Math.round(view.zoom * 100)}%
+                </button>
+                <Icon
+                  title="Zoom in"
+                  disabled={!page}
+                  icon={Plus}
+                  click={() =>
+                    go({ ...view, zoom: Math.min(10, view.zoom * 1.25) })
+                  }
+                />
+                <Icon
+                  title="Rotate"
+                  disabled={!page}
+                  icon={RotateCw}
+                  click={() =>
+                    go({ ...view, rotation: (view.rotation + 90) % 360 })
+                  }
+                />
+                <Icon
+                  title="Split view"
+                  caption="Split"
+                  icon={Columns2}
+                  active={split}
+                  click={() => {
+                    divide(!split);
+                    activate(0);
+                  }}
+                />
+                <Icon
+                  title="Full screen"
+                  icon={Maximize}
+                  click={() => {
+                    const doc =
+                      floats.windows.get("review")?.document || document;
+                    if (doc.fullscreenElement) void doc.exitFullscreen();
+                    else void doc.documentElement.requestFullscreen();
+                  }}
+                />
+              </div>
+              {ink.buttons && (
+                <div className="ribbonGroup" data-caption="Annotate">
+                  {ink.buttons}
                 </div>
-              ),
-              details: (
-                <aside className="thread">
-                  {draft ? (
-                    <div className="scroll detail">{draftForm}</div>
-                  ) : (
-                    threadView
-                  )}
-                </aside>
-              ),
-              views: (
-                <div className="benchList">
-                  {docs.groups.slice(0, split ? 2 : 1).map((group, n) => (
-                    <React.Fragment key={n}>
-                      <b>
-                        {split ? (n ? "Right view" : "Left view") : "Drawings"}
-                      </b>
-                      {group.items.map((entry, i) => {
-                        const page = data.pages.find(
-                          (p) => p.id === entry.view.page_id,
-                        );
-                        return (
-                          <button
-                            key={entry.key}
-                            className={n === side && i === group.at ? "on" : ""}
-                            onClick={() => {
-                              docs.update(n, (g) => ({ ...g, at: i }));
-                              focusFile(entry.view, n);
-                            }}
-                          >
-                            <FileText size={15} />
-                            {page
-                              ? label(page)
-                              : entry.view.kind || "Select a file"}{" "}
-                            <small>{Math.round(entry.view.zoom * 100)}%</small>
-                          </button>
-                        );
-                      })}
-                    </React.Fragment>
-                  ))}
-                </div>
-              ),
-              activity: (
-                <div className="benchList">
-                  {data.events
-                    .slice()
-                    .reverse()
-                    .map((e) => (
-                      <button key={e.id} onClick={() => pick(e.issue_id)}>
-                        <strong>
-                          #
-                          {data.issues.find((i) => i.id === e.issue_id)?.number}
-                        </strong>
-                        <div>
-                          {e.display_name} · {e.action}
-                          <br />
-                          <small>{timestamp(e.recorded_at)}</small>
-                        </div>
-                      </button>
-                    ))}
-                  {!data.events.length && <p>No review activity yet.</p>}
-                </div>
-              ),
-            },
-          )}
-        </div>
-        <div {...tabs.pane("log")}>
-          <Comments
-            {...{
-              log,
-              add: internal ? () => newComment() : undefined,
-              pageId: page?.id,
-              submissionId: sid,
-              data,
-              select: item,
-              filter,
-              queue,
-              pm,
-              excel: () => show("Excel exchange"),
-              open: (i) => {
-                if (draft) {
-                  fail("Save or discard the open draft in Review first.");
-                  return;
-                }
-                pick(i.id);
-              },
-              unmatched,
-              userName,
-            }}
-          />
-        </div>
-      </div>
-      {dialog && (
-        <Dialog
-          name={dialog}
-          close={() => {
-            show("");
-            fail("");
-          }}
-        >
-          {error && (
-            <p role="alert" className="alert">
-              {error}
-            </p>
-          )}
-          {dialog === "Page markup" && ink.inventory}
-          {dialog === "Export PDF" && ink.exporter}
-          {dialog === "Drawing comments" && (
-            <div className="drawingThreads">
-              <div className="row">
-                <b>
-                  {drawing ? drawing.title : label(page) + " · " + sName(sub)}
-                </b>
-                <span />
+              )}
+              <div className="ribbonEnd">
+                <small className="saved">
+                  {status === "Saved" && <CloudCheck size={16} />} {status}
+                </small>
+                <Icon
+                  title="Refresh"
+                  icon={RefreshCw}
+                  click={() =>
+                    read()
+                      .then(() => {
+                        fail("");
+                        say("Refreshed");
+                      })
+                      .catch(bad)
+                  }
+                />
+                {internal && (
+                  <Icon
+                    title="New comment"
+                    caption="Comment"
+                    icon={MessageSquareText}
+                    click={() => newComment()}
+                  />
+                )}
                 {internal && (
                   <button
                     className="primary"
-                    onClick={() => newComment(drawing)}
+                    aria-label="New issue"
+                    title="New issue"
+                    disabled={!!draft || !!reply}
+                    onClick={() => {
+                      begin();
+                      use("point");
+                    }}
                   >
-                    <Plus size={15} />
-                    New comment
+                    <Plus size={16} />
+                    <span>New issue</span>
                   </button>
                 )}
               </div>
-              {(() => {
-                const ids = drawing
-                  ? designThreads.get(drawing.id)
-                  : sheetThreads(view);
-                if (!ids?.size) return <p>No comments on this drawing yet.</p>;
-                return data.issues
-                  .filter((i) => ids.has(i.id))
-                  .reverse()
-                  .map((i) => (
+              <button
+                className="fold"
+                aria-expanded={!layout.collapsed}
+                title={layout.collapsed ? "Expand ribbon" : "Collapse ribbon"}
+                aria-label={
+                  layout.collapsed ? "Expand ribbon" : "Collapse ribbon"
+                }
+                onClick={layout.collapse}
+              >
+                {layout.collapsed ? (
+                  <>
+                    <ChevronDown size={16} />
+                    Tools
+                  </>
+                ) : (
+                  <ChevronUp size={16} />
+                )}
+              </button>
+            </div>
+            {layout.frame(
+              <main className="center">
+                {side < 2 && ink.panel}
+                {ink.failed}
+                <div className={stacked ? "panes stacked" : "panes"}>
+                  {pane(views[0], 0)}
+                  {split && (
+                    <>
+                      <div
+                        className="handle"
+                        role="separator"
+                        aria-label="Resize drawing split"
+                        aria-orientation={stacked ? "horizontal" : "vertical"}
+                        aria-valuemin={20}
+                        aria-valuemax={80}
+                        aria-valuenow={Math.round(ratio)}
+                        tabIndex={0}
+                        onDoubleClick={() => resize(50)}
+                        onKeyDown={(e) => {
+                          if (
+                            ["ArrowLeft", "ArrowRight", "Home"].includes(e.key)
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            resize(
+                              e.key === "Home"
+                                ? 50
+                                : Math.max(
+                                    20,
+                                    Math.min(
+                                      80,
+                                      ratio + (e.key === "ArrowLeft" ? -2 : 2),
+                                    ),
+                                  ),
+                            );
+                          }
+                        }}
+                        onPointerDown={(e) =>
+                          e.currentTarget.setPointerCapture(e.pointerId)
+                        }
+                        onPointerMove={(e) => {
+                          if (e.buttons) {
+                            const r =
+                              e.currentTarget.parentElement!.getBoundingClientRect();
+                            resize(
+                              Math.max(
+                                20,
+                                Math.min(
+                                  80,
+                                  stacked
+                                    ? (100 * (e.clientY - r.top)) / r.height
+                                    : (100 * (e.clientX - r.left)) / r.width,
+                                ),
+                              ),
+                            );
+                          }
+                        }}
+                      />
+                      {pane(views[1], 1)}
+                    </>
+                  )}
+                </div>
+                {docs.groups.slice(2).map((g, j) => {
+                  const n = j + 2,
+                    v = views[n],
+                    pg = data.pages.find((p) => p.id === v.page_id);
+                  return (
+                    <WindowSlot
+                      key={g.floating}
+                      floats={floats}
+                      id={g.floating!}
+                      title={pg ? label(pg) : "Drawing"}
+                      onDock={(edge) => dockFile(n, g.at, edge, true)}
+                    >
+                      <div
+                        className="floatingDrawing review"
+                        onPointerDownCapture={() => activate(n)}
+                      >
+                        <div className="ribbon detachedTools">
+                          <Icon
+                            title="Pan"
+                            icon={Hand}
+                            click={() => use("pan")}
+                          />
+                          <Icon
+                            title="Zoom out"
+                            icon={Minus}
+                            click={() =>
+                              go(
+                                { ...v, zoom: Math.max(0.5, v.zoom / 1.25) },
+                                n,
+                              )
+                            }
+                          />
+                          <button
+                            title="Fit page"
+                            onClick={() =>
+                              go(
+                                {
+                                  ...v,
+                                  zoom: 1,
+                                  center: undefined,
+                                  focus: undefined,
+                                },
+                                n,
+                              )
+                            }
+                          >
+                            {Math.round(v.zoom * 100)}%
+                          </button>
+                          <Icon
+                            title="Zoom in"
+                            icon={Plus}
+                            click={() =>
+                              go({ ...v, zoom: Math.min(10, v.zoom * 1.25) }, n)
+                            }
+                          />
+                          <Icon
+                            title="Rotate"
+                            icon={RotateCw}
+                            click={() =>
+                              go({ ...v, rotation: (v.rotation + 90) % 360 }, n)
+                            }
+                          />
+                          {side === n && ink.buttons}
+                        </div>
+                        {side === n && ink.panel}
+                        {pane(v, n)}
+                      </div>
+                    </WindowSlot>
+                  );
+                })}
+              </main>,
+              {
+                files: (
+                  <aside className="files">
+                    <div className="submissionTools">
+                      <select
+                        aria-label="Submission"
+                        value={sid}
+                        onChange={(e) => {
+                          go(fresh(e.target.value));
+                          search("");
+                        }}
+                      >
+                        {data.submissions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {sName(s)}
+                          </option>
+                        ))}
+                      </select>
+                      {pm && (
+                        <Icon
+                          title="Upload"
+                          icon={Upload}
+                          click={() => show("Documents")}
+                        />
+                      )}
+                    </div>
+                    <div className="find">
+                      <Search size={15} />
+                      <input
+                        ref={input}
+                        placeholder="Find sheet or text"
+                        aria-label="Find sheet or text"
+                        value={query}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                      {!query && <kbd>/</kbd>}
+                      {query && (
+                        <Icon title="Clear" icon={X} click={() => search("")} />
+                      )}
+                    </div>
+                    {pageCount > 0 && internal && (
+                      <div className="progress">
+                        <div className="row">
+                          Pages reviewed
+                          <span />
+                          <b>
+                            {reviewed} / {pageCount}
+                          </b>
+                        </div>
+                        <progress max={pageCount} value={reviewed} />
+                      </div>
+                    )}
+                    <div className="scroll">
+                      {query && !hits.length && !pending && (
+                        <p className="noHits">No matching pages</p>
+                      )}
+                      {pending && (
+                        <p className="hint">Indexing · Search incomplete</p>
+                      )}
+                      {canSeed && (
+                        <button
+                          className="primary"
+                          onClick={() =>
+                            run(
+                              {
+                                action: "sampleIssues",
+                                submission_id: data.submissions[0].id,
+                              },
+                              () => location.reload(),
+                            )
+                          }
+                        >
+                          Load issues 18 & 19
+                        </button>
+                      )}
+                      {query
+                        ? hits.map((h) => {
+                            const pg = data.pages.find((x) => x.id === h.id),
+                              f =
+                                files.find((x) => x.id === pg?.file_id) ||
+                                data.files.find((x) => x.id === pg?.file_id);
+                            return (
+                              pg &&
+                              f && (
+                                <button
+                                  key={h.id}
+                                  className="hit"
+                                  onClick={() => {
+                                    if (layout.narrow) tree(false);
+                                    go(
+                                      fresh(f.submission_id, pg),
+                                      view.page_id && !layout.narrow ? 1 : side,
+                                    );
+                                  }}
+                                >
+                                  {label(pg)} · p. {pg.page_no}
+                                  <small>{h.excerpt}</small>
+                                </button>
+                              )
+                            );
+                          })
+                        : files.map((f) => (
+                            <React.Fragment key={f.id}>
+                              <button
+                                className="file"
+                                aria-expanded={open === f.id}
+                                onClick={() => openFile(f)}
+                              >
+                                {open === f.id ? (
+                                  <ChevronDown size={14} />
+                                ) : (
+                                  <ChevronRight size={14} />
+                                )}
+                                {f.kind === "pdf" ? (
+                                  <FileText size={16} />
+                                ) : (
+                                  <Box size={16} />
+                                )}
+                                {f.slot}
+                                <span />
+                                <small>{f.pages || ""}</small>
+                              </button>
+                              {f.processing !== "ready" && (
+                                <p>
+                                  {f.processing} · {filePages(f.id).length}/
+                                  {f.pages || "?"} {f.error}
+                                  {pm && f.processing === "failed" && (
+                                    <button
+                                      onClick={() =>
+                                        run({ action: "retry", file_id: f.id })
+                                      }
+                                    >
+                                      Retry
+                                    </button>
+                                  )}
+                                </p>
+                              )}
+                              {f.id === open &&
+                                f.processing === "ready" &&
+                                filePages(f.id).map((pg) => (
+                                  <div
+                                    key={pg.id}
+                                    ref={(el) => {
+                                      if (
+                                        el &&
+                                        pg.id === page?.id &&
+                                        el.parentElement?.dataset.last !== pg.id
+                                      ) {
+                                        el.parentElement!.dataset.last = pg.id;
+                                        el.scrollIntoView({ block: "center" });
+                                      }
+                                    }}
+                                    className={
+                                      "page row " +
+                                      (pg.id === page?.id ? "sel" : "")
+                                    }
+                                  >
+                                    <button
+                                      onClick={() => {
+                                        go(fresh(sid, pg));
+                                        if (layout.narrow) tree(false);
+                                      }}
+                                      title={
+                                        f.file_name + " · " + pg.printed_label
+                                      }
+                                    >
+                                      <img
+                                        loading="lazy"
+                                        src={base + "/thumb/" + pg.id}
+                                      />
+                                      <b>{label(pg)}</b>
+                                      {complete(pg) && <Check size={12} />}
+                                    </button>
+                                    <span />
+                                    <button
+                                      className="openAnother"
+                                      title="Open in new file tab"
+                                      aria-label={
+                                        "Open page " +
+                                        pg.page_no +
+                                        " in new tab"
+                                      }
+                                      onClick={() => {
+                                        const next = fresh(sid, pg);
+                                        docs.duplicate(side, next);
+                                        focusFile(next, side);
+                                        if (layout.narrow) tree(false);
+                                      }}
+                                    >
+                                      <Plus size={15} />
+                                    </button>
+                                    <small>p. {pg.page_no}</small>
+                                    {pg.id === page?.id && internal && (
+                                      <Icon
+                                        title="Correct index"
+                                        icon={Pencil}
+                                        click={() => show("Correct index")}
+                                      />
+                                    )}
+                                  </div>
+                                ))}
+                            </React.Fragment>
+                          ))}
+                      {!files.length && (
+                        <button onClick={() => show("Documents")}>
+                          Manage documents
+                        </button>
+                      )}
+                    </div>
                     <button
-                      className="drawingThread"
-                      key={i.id}
-                      onClick={() =>
-                        pickDrawing(
-                          i.id,
-                          data.anchors.find(
-                            (a) =>
-                              a.issue_id === i.id &&
-                              a.page_id === page?.id &&
-                              a.submission_id === sid,
-                          ),
+                      className="outline"
+                      onClick={() => {
+                        if (layout.narrow) tree(false);
+                        go({ ...fresh(sid), kind: "map" });
+                      }}
+                    >
+                      <MapIcon size={16} />
+                      Site map <span />
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </aside>
+                ),
+                issues: (
+                  <div className="register">
+                    <div className="row">
+                      <small>{showIssues.length} issues</small>
+                      <span />
+                      <select
+                        aria-label="Queue"
+                        value={filter}
+                        onChange={(e) => {
+                          queue(e.target.value);
+                          table(true);
+                        }}
+                      >
+                        <option value="all">All issues</option>
+                        {Object.entries({
+                          ...badge,
+                          unmatched: "Unmatched",
+                        }).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                      <Icon
+                        title="Open comments log"
+                        icon={ArrowUpRight}
+                        click={() => showLog(true)}
+                      />
+                    </div>
+                    {register && (
+                      <div className="grid">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>ID</th>
+                              <th>Comment</th>
+                              <th>Assigned to</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {showIssues.map((i) => (
+                              <tr
+                                className={item === i.id ? "sel" : ""}
+                                key={i.id}
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") pick(i.id);
+                                }}
+                                onClick={() => pick(i.id)}
+                              >
+                                <td>#{i.number}</td>
+                                <td title={i.body}>{i.body}</td>
+                                <td>{userName(i.assigned_to)}</td>
+                                <td>
+                                  <small className={"badge " + i.status}>
+                                    {badge[i.status]}
+                                  </small>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        {!showIssues.length && <p>No issues in this queue.</p>}
+                      </div>
+                    )}
+                  </div>
+                ),
+                details: (
+                  <aside className="thread">
+                    {draft ? (
+                      <div className="scroll detail">{draftForm}</div>
+                    ) : (
+                      threadView
+                    )}
+                  </aside>
+                ),
+                views: (
+                  <div className="benchList">
+                    {docs.groups.map((group, n) =>
+                      n === 1 && !split ? null : (
+                        <React.Fragment key={n}>
+                          <b>
+                            {n >= 2
+                              ? "Floating window"
+                              : split
+                                ? n
+                                  ? "Second view"
+                                  : "First view"
+                                : "Drawings"}
+                          </b>
+                          {group.items.map((entry, i) => {
+                            const page = data.pages.find(
+                              (p) => p.id === entry.view.page_id,
+                            );
+                            return (
+                              <button
+                                key={entry.key}
+                                className={
+                                  n === side && i === group.at ? "on" : ""
+                                }
+                                onClick={() => {
+                                  if (group.floating)
+                                    floats.open(group.floating);
+                                  docs.update(n, (g) => ({ ...g, at: i }));
+                                  focusFile(entry.view, n);
+                                }}
+                              >
+                                <FileText size={15} />
+                                {page
+                                  ? label(page)
+                                  : entry.view.kind || "Select a file"}{" "}
+                                <small>
+                                  {Math.round(entry.view.zoom * 100)}%
+                                </small>
+                              </button>
+                            );
+                          })}
+                        </React.Fragment>
+                      ),
+                    )}
+                  </div>
+                ),
+                activity: (
+                  <div className="benchList">
+                    {data.events
+                      .slice()
+                      .reverse()
+                      .map((e) => (
+                        <button key={e.id} onClick={() => pick(e.issue_id)}>
+                          <strong>
+                            #
+                            {
+                              data.issues.find((i) => i.id === e.issue_id)
+                                ?.number
+                            }
+                          </strong>
+                          <div>
+                            {e.display_name} · {e.action}
+                            <br />
+                            <small>{timestamp(e.recorded_at)}</small>
+                          </div>
+                        </button>
+                      ))}
+                    {!data.events.length && <p>No review activity yet.</p>}
+                  </div>
+                ),
+              },
+            )}
+          </div>,
+        )}
+        {tabs.slot(
+          "log",
+          <div {...tabs.pane("log")}>
+            <Comments
+              {...{
+                log,
+                add: internal ? () => newComment() : undefined,
+                pageId: page?.id,
+                submissionId: sid,
+                data,
+                select: item,
+                filter,
+                queue,
+                pm,
+                excel: () => show("Excel exchange"),
+                open: (i) => {
+                  if (draft) {
+                    fail("Save or discard the open draft in Review first.");
+                    return;
+                  }
+                  pick(i.id);
+                },
+                unmatched,
+                userName,
+              }}
+            />
+          </div>,
+        )}
+      </div>
+      {dialog &&
+        createPortal(
+          <Dialog
+            name={dialog}
+            close={() => {
+              show("");
+              fail("");
+            }}
+          >
+            {error && (
+              <p role="alert" className="alert">
+                {error}
+              </p>
+            )}
+            {dialog === "Page markup" && ink.inventory}
+            {dialog === "Export PDF" && ink.exporter}
+            {dialog === "Drawing comments" && (
+              <div className="drawingThreads">
+                <div className="row">
+                  <b>
+                    {drawing ? drawing.title : label(page) + " · " + sName(sub)}
+                  </b>
+                  <span />
+                  {internal && (
+                    <button
+                      className="primary"
+                      onClick={() => newComment(drawing)}
+                    >
+                      <Plus size={15} />
+                      New comment
+                    </button>
+                  )}
+                </div>
+                {(() => {
+                  const ids = drawing
+                    ? designThreads.get(drawing.id)
+                    : sheetThreads(view);
+                  if (!ids?.size)
+                    return <p>No comments on this drawing yet.</p>;
+                  return data.issues
+                    .filter((i) => ids.has(i.id))
+                    .reverse()
+                    .map((i) => (
+                      <button
+                        className="drawingThread"
+                        key={i.id}
+                        onClick={() =>
+                          pickDrawing(
+                            i.id,
+                            data.anchors.find(
+                              (a) =>
+                                a.issue_id === i.id &&
+                                a.page_id === page?.id &&
+                                a.submission_id === sid,
+                            ),
+                          )
+                        }
+                      >
+                        <div className="row">
+                          #{i.number}
+                          <span />
+                          <small className={"badge " + i.status}>
+                            {badge[i.status]}
+                          </small>
+                        </div>
+                        <p>{i.body}</p>
+                        <small>
+                          {userName(i.author_id)} · {timestamp(i.created_at)}
+                        </small>
+                      </button>
+                    ));
+                })()}
+              </div>
+            )}
+            {dialog === "New comment" && (
+              <NewComment
+                drawing={drawing}
+                page={page}
+                submission={sid}
+                members={data.members}
+                saving={saving}
+                submit={(d) =>
+                  run(d, (r, updated) => {
+                    queue("all");
+                    pickDrawing(
+                      r.issue_id,
+                      updated.anchors.find((a) => a.issue_id === r.issue_id),
+                    );
+                  })
+                }
+              />
+            )}
+            {dialog === "Correct index" && page && (
+              <Form
+                submit={(d) =>
+                  run({
+                    ...d,
+                    action: "index",
+                    page_id: page.id,
+                    previous: {
+                      sheet_no: page.sheet_no,
+                      printed_label: page.printed_label,
+                    },
+                  })
+                }
+              >
+                <label>
+                  Sheet ID
+                  <input name="sheet_no" defaultValue={page.sheet_no || ""} />
+                </label>
+                <label>
+                  Printed label
+                  <input
+                    required
+                    name="printed_label"
+                    defaultValue={page.printed_label}
+                  />
+                </label>
+                <button className="primary">Update index</button>
+              </Form>
+            )}
+            {dialog === "Documents" && (
+              <>
+                <h3>
+                  {sName(sub)} {sub?.sealed_at ? "· Sealed" : ""}
+                </h3>
+                {files.map((f) => (
+                  <div className="fileLine row" key={f.id}>
+                    <FileText size={17} />
+                    <div>
+                      <strong>{f.slot}</strong>
+                      <small>{f.file_name}</small>
+                    </div>
+                    <span />
+                    <small className={"badge " + f.processing}>
+                      {f.processing}
+                    </small>
+                  </div>
+                ))}
+                {pm && (
+                  <>
+                    {!sub?.sealed_at ? (
+                      <>
+                        <Form submit={send}>
+                          <input
+                            name="slot"
+                            required
+                            placeholder="Unique slot, e.g. Drawings"
+                          />
+                          <input
+                            type="file"
+                            required
+                            name="file"
+                            accept=".pdf,.glb"
+                          />
+                          <button className="primary" disabled={saving}>
+                            Upload PDF or GLB
+                          </button>
+                        </Form>
+                        <button
+                          onClick={() =>
+                            run({ action: "seal", submission_id: sid })
+                          }
+                        >
+                          Seal manifest
+                        </button>
+                      </>
+                    ) : (
+                      <Form
+                        submit={(d) =>
+                          run({ ...d, action: "approve", submission_id: sid })
+                        }
+                      >
+                        <textarea
+                          required
+                          name="note"
+                          placeholder="Sign-off reason and outstanding exceptions"
+                        />
+                        <button className="outline">
+                          Approve sealed package
+                        </button>
+                      </Form>
+                    )}
+                    <hr />
+                    <h3>New submission</h3>
+                    <Form
+                      submit={(d) =>
+                        run(
+                          {
+                            action: "submission",
+                            submission_id: sid,
+                            stage: d.stage,
+                            revision: Number(d.revision),
+                            sample: !!d.sample,
+                            carry: files
+                              .filter((f) => d[f.id])
+                              .map((f) => f.slot),
+                          },
+                          (r) => go(fresh(r.submission_id)),
                         )
                       }
                     >
                       <div className="row">
-                        #{i.number}
-                        <span />
-                        <small className={"badge " + i.status}>
-                          {badge[i.status]}
-                        </small>
+                        <label>
+                          Stage
+                          <input
+                            name="stage"
+                            defaultValue={sub?.stage}
+                            required
+                          />
+                        </label>
+                        <label>
+                          Revision
+                          <input
+                            name="revision"
+                            type="number"
+                            min={0}
+                            defaultValue={sub?.revision + 1}
+                            required
+                          />
+                        </label>
                       </div>
-                      <p>{i.body}</p>
-                      <small>
-                        {userName(i.author_id)} · {timestamp(i.created_at)}
-                      </small>
-                    </button>
-                  ));
-              })()}
-            </div>
-          )}
-          {dialog === "New comment" && (
-            <NewComment
-              drawing={drawing}
-              page={page}
-              submission={sid}
-              members={data.members}
-              saving={saving}
-              submit={(d) =>
-                run(d, (r, updated) => {
-                  queue("all");
-                  pickDrawing(
-                    r.issue_id,
-                    updated.anchors.find((a) => a.issue_id === r.issue_id),
-                  );
-                })
-              }
-            />
-          )}
-          {dialog === "Correct index" && page && (
-            <Form
-              submit={(d) =>
-                run({
-                  ...d,
-                  action: "index",
-                  page_id: page.id,
-                  previous: {
-                    sheet_no: page.sheet_no,
-                    printed_label: page.printed_label,
-                  },
-                })
-              }
-            >
-              <label>
-                Sheet ID
-                <input name="sheet_no" defaultValue={page.sheet_no || ""} />
-              </label>
-              <label>
-                Printed label
-                <input
-                  required
-                  name="printed_label"
-                  defaultValue={page.printed_label}
-                />
-              </label>
-              <button className="primary">Update index</button>
-            </Form>
-          )}
-          {dialog === "Documents" && (
-            <>
-              <h3>
-                {sName(sub)} {sub?.sealed_at ? "· Sealed" : ""}
-              </h3>
-              {files.map((f) => (
-                <div className="fileLine row" key={f.id}>
-                  <FileText size={17} />
-                  <div>
-                    <strong>{f.slot}</strong>
-                    <small>{f.file_name}</small>
-                  </div>
-                  <span />
-                  <small className={"badge " + f.processing}>
-                    {f.processing}
-                  </small>
-                </div>
-              ))}
-              {pm && (
-                <>
-                  {!sub?.sealed_at ? (
-                    <>
-                      <Form submit={send}>
-                        <input
-                          name="slot"
-                          required
-                          placeholder="Unique slot, e.g. Drawings"
-                        />
-                        <input
-                          type="file"
-                          required
-                          name="file"
-                          accept=".pdf,.glb"
-                        />
-                        <button className="primary" disabled={saving}>
-                          Upload PDF or GLB
-                        </button>
-                      </Form>
-                      <button
-                        onClick={() =>
-                          run({ action: "seal", submission_id: sid })
-                        }
-                      >
-                        Seal manifest
-                      </button>
-                    </>
-                  ) : (
-                    <Form
-                      submit={(d) =>
-                        run({ ...d, action: "approve", submission_id: sid })
-                      }
-                    >
-                      <textarea
-                        required
-                        name="note"
-                        placeholder="Sign-off reason and outstanding exceptions"
-                      />
-                      <button className="outline">
-                        Approve sealed package
-                      </button>
+                      {files.map((f) => (
+                        <label key={f.id}>
+                          <input
+                            type="checkbox"
+                            name={f.id}
+                            defaultChecked={f.slot !== "Drawings"}
+                          />{" "}
+                          Carry {f.slot}
+                        </label>
+                      ))}
+                      {demo && (
+                        <label>
+                          <input type="checkbox" name="sample" /> Generate
+                          reordered drawings with shifted detail
+                        </label>
+                      )}
+                      <button className="primary">Open submission</button>
                     </Form>
+                  </>
+                )}
+              </>
+            )}
+            {dialog === "Project team" && (
+              <>
+                {data.members.map((m) => (
+                  <div key={m.id} className="member">
+                    <div className="row">
+                      <div className="person">
+                        <i>{initials(m.display_name)}</i>
+                        <div>
+                          {m.display_name}
+                          <small>{roles[m.role]}</small>
+                        </div>
+                      </div>
+                      <span />
+                      {m.id !== me.id && (
+                        <button
+                          aria-label={"Remove " + m.display_name}
+                          onClick={() =>
+                            run({ action: "remove", member: m.id })
+                          }
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    {m.role === "eor" &&
+                      files.map((f) => (
+                        <label key={f.id}>
+                          <input
+                            type="checkbox"
+                            checked={f.releases.includes(m.id)}
+                            onChange={(e) =>
+                              run({
+                                action: "release",
+                                member: m.id,
+                                file_id: f.id,
+                                enabled: e.target.checked,
+                              })
+                            }
+                          />{" "}
+                          Release {f.file_name}
+                        </label>
+                      ))}
+                  </div>
+                ))}
+                <hr />
+                <Form submit={(d) => run({ ...d, action: "member" })}>
+                  <h3>Add or update member</h3>
+                  <input
+                    name="name"
+                    required
+                    placeholder="Username or OIDC subject"
+                  />
+                  <input
+                    name="display_name"
+                    placeholder="Display name for new account"
+                  />
+                  <input
+                    name="password"
+                    type="password"
+                    placeholder="New account password (14+ characters)"
+                  />
+                  {conf.oidc && (
+                    <label>
+                      <input name="oidc" type="checkbox" /> OIDC account
+                    </label>
                   )}
-                  <hr />
-                  <h3>New submission</h3>
+                  <select name="role" aria-label="Project role">
+                    <option value="reviewer">Reviewer</option>
+                    <option value="eor">Consultant</option>
+                    <option value="pm">Project manager</option>
+                    <option value="viewer">Viewer</option>
+                  </select>
+                  <button className="primary">Save member</button>
+                </Form>
+              </>
+            )}
+            {dialog === "Project summary" && (
+              <>
+                <div className="metrics">
+                  {[
+                    ["Issues", data.issues.length],
+                    [
+                      "Verified",
+                      data.issues.filter((i) => i.closure_basis === "verified")
+                        .length,
+                    ],
+                    ["My reviews", data.completed.length],
+                  ].map(([k, n]) => (
+                    <div key={k}>
+                      <small>{k}</small>
+                      <strong>{n}</strong>
+                    </div>
+                  ))}
+                </div>
+                <h3>Review time</h3>
+                {data.members
+                  .filter((m) => pm || m.id === me.id)
+                  .map((m) => (
+                    <p key={m.id}>
+                      {m.display_name} ·{" "}
+                      {Math.round(
+                        (data.sessions
+                          .filter((x) => x.user_id === m.id)
+                          .reduce((s, x) => s + x.active_seconds, 0) +
+                          data.corrections
+                            .filter((h) => h.changes.actor === m.id)
+                            .reduce((s, h) => s + h.changes.seconds, 0)) /
+                          60,
+                      )}{" "}
+                      minutes
+                    </p>
+                  ))}
+                {internal && (
                   <Form
                     submit={(d) =>
-                      run(
-                        {
-                          action: "submission",
-                          submission_id: sid,
-                          stage: d.stage,
-                          revision: Number(d.revision),
-                          sample: !!d.sample,
-                          carry: files
-                            .filter((f) => d[f.id])
-                            .map((f) => f.slot),
-                        },
-                        (r) => go(fresh(r.submission_id)),
-                      )
+                      run({
+                        ...d,
+                        seconds: Number(d.seconds),
+                        submission_id: sid,
+                        action: "correction",
+                      })
                     }
                   >
-                    <div className="row">
-                      <label>
-                        Stage
-                        <input
-                          name="stage"
-                          defaultValue={sub?.stage}
-                          required
-                        />
-                      </label>
-                      <label>
-                        Revision
-                        <input
-                          name="revision"
-                          type="number"
-                          min={0}
-                          defaultValue={sub?.revision + 1}
-                          required
-                        />
-                      </label>
-                    </div>
-                    {files.map((f) => (
-                      <label key={f.id}>
-                        <input
-                          type="checkbox"
-                          name={f.id}
-                          defaultChecked={f.slot !== "Drawings"}
-                        />{" "}
-                        Carry {f.slot}
-                      </label>
-                    ))}
-                    {demo && (
-                      <label>
-                        <input type="checkbox" name="sample" /> Generate
-                        reordered drawings with shifted detail
-                      </label>
-                    )}
-                    <button className="primary">Open submission</button>
+                    <input
+                      name="seconds"
+                      type="number"
+                      required
+                      placeholder="Correction in seconds (+/−)"
+                    />
+                    <input
+                      required
+                      name="note"
+                      placeholder="Correction reason"
+                    />
+                    <button className="outline">Record correction</button>
                   </Form>
-                </>
-              )}
-            </>
-          )}
-          {dialog === "Project team" && (
-            <>
-              {data.members.map((m) => (
-                <div key={m.id} className="member">
-                  <div className="row">
-                    <div className="person">
-                      <i>{initials(m.display_name)}</i>
-                      <div>
-                        {m.display_name}
-                        <small>{roles[m.role]}</small>
-                      </div>
-                    </div>
-                    <span />
-                    {m.id !== me.id && (
-                      <button
-                        aria-label={"Remove " + m.display_name}
-                        onClick={() => run({ action: "remove", member: m.id })}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  {m.role === "eor" &&
-                    files.map((f) => (
-                      <label key={f.id}>
-                        <input
-                          type="checkbox"
-                          checked={f.releases.includes(m.id)}
-                          onChange={(e) =>
-                            run({
-                              action: "release",
-                              member: m.id,
-                              file_id: f.id,
-                              enabled: e.target.checked,
-                            })
-                          }
-                        />{" "}
-                        Release {f.file_name}
-                      </label>
-                    ))}
-                </div>
-              ))}
-              <hr />
-              <Form submit={(d) => run({ ...d, action: "member" })}>
-                <h3>Add or update member</h3>
-                <input
-                  name="name"
-                  required
-                  placeholder="Username or OIDC subject"
-                />
-                <input
-                  name="display_name"
-                  placeholder="Display name for new account"
-                />
-                <input
-                  name="password"
-                  type="password"
-                  placeholder="New account password (14+ characters)"
-                />
-                {conf.oidc && (
-                  <label>
-                    <input name="oidc" type="checkbox" /> OIDC account
-                  </label>
                 )}
-                <select name="role" aria-label="Project role">
-                  <option value="reviewer">Reviewer</option>
-                  <option value="eor">Consultant</option>
-                  <option value="pm">Project manager</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <button className="primary">Save member</button>
-              </Form>
-            </>
-          )}
-          {dialog === "Project summary" && (
-            <>
-              <div className="metrics">
-                {[
-                  ["Issues", data.issues.length],
-                  [
-                    "Verified",
-                    data.issues.filter((i) => i.closure_basis === "verified")
-                      .length,
-                  ],
-                  ["My reviews", data.completed.length],
-                ].map(([k, n]) => (
-                  <div key={k}>
-                    <small>{k}</small>
-                    <strong>{n}</strong>
-                  </div>
-                ))}
-              </div>
-              <h3>Review time</h3>
-              {data.members
-                .filter((m) => pm || m.id === me.id)
-                .map((m) => (
-                  <p key={m.id}>
-                    {m.display_name} ·{" "}
-                    {Math.round(
-                      (data.sessions
-                        .filter((x) => x.user_id === m.id)
-                        .reduce((s, x) => s + x.active_seconds, 0) +
-                        data.corrections
-                          .filter((h) => h.changes.actor === m.id)
-                          .reduce((s, h) => s + h.changes.seconds, 0)) /
-                        60,
-                    )}{" "}
-                    minutes
-                  </p>
-                ))}
-              {internal && (
-                <Form
-                  submit={(d) =>
-                    run({
-                      ...d,
-                      seconds: Number(d.seconds),
-                      submission_id: sid,
-                      action: "correction",
-                    })
-                  }
-                >
-                  <input
-                    name="seconds"
-                    type="number"
-                    required
-                    placeholder="Correction in seconds (+/−)"
-                  />
-                  <input required name="note" placeholder="Correction reason" />
-                  <button className="outline">Record correction</button>
-                </Form>
-              )}
-              {pm && (
-                <>
-                  <hr />
-                  <h3>Sign-offs and project history</h3>
-                  {data.history.map((h, j) => (
-                    <details className="auditEntry" key={j}>
-                      <summary>
-                        {timestamp(h.recorded_at)} · {h.display_name} ·{" "}
-                        {h.action}
-                      </summary>
-                      <dl>
-                        {Object.entries(h.changes)
-                          .filter(
-                            ([k]) =>
-                              !["actor", "request_id", "project_id"].includes(
-                                k,
-                              ),
-                          )
-                          .map(([k, v]) => (
-                            <React.Fragment key={k}>
-                              <dt>{k.replaceAll("_", " ")}</dt>
-                              <dd>
-                                {typeof v === "object"
-                                  ? JSON.stringify(v, null, 2)
-                                  : String(v)}
-                              </dd>
-                            </React.Fragment>
-                          ))}
-                      </dl>
-                    </details>
-                  ))}
-                </>
-              )}
-            </>
-          )}
-          {dialog === "Excel exchange" && (
-            <Suspense fallback={<p role="status">Loading workbook tools…</p>}>
-              <Exchange {...{ root, sid, read }} />
-            </Suspense>
-          )}
-        </Dialog>
-      )}
+                {pm && (
+                  <>
+                    <hr />
+                    <h3>Sign-offs and project history</h3>
+                    {data.history.map((h, j) => (
+                      <details className="auditEntry" key={j}>
+                        <summary>
+                          {timestamp(h.recorded_at)} · {h.display_name} ·{" "}
+                          {h.action}
+                        </summary>
+                        <dl>
+                          {Object.entries(h.changes)
+                            .filter(
+                              ([k]) =>
+                                !["actor", "request_id", "project_id"].includes(
+                                  k,
+                                ),
+                            )
+                            .map(([k, v]) => (
+                              <React.Fragment key={k}>
+                                <dt>{k.replaceAll("_", " ")}</dt>
+                                <dd>
+                                  {typeof v === "object"
+                                    ? JSON.stringify(v, null, 2)
+                                    : String(v)}
+                                </dd>
+                              </React.Fragment>
+                            ))}
+                        </dl>
+                      </details>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+            {dialog === "Excel exchange" && (
+              <Suspense fallback={<p role="status">Loading workbook tools…</p>}>
+                <Exchange {...{ root, sid, read }} />
+              </Suspense>
+            )}
+          </Dialog>,
+          dialogWindow &&
+            !dialogWindow.closed &&
+            [...floats.windows.values()].includes(dialogWindow)
+            ? dialogWindow.document.body
+            : document.body,
+        )}
       {!dialog && error && (
         <button onClick={() => fail("")} className="warning">
           {error} ×

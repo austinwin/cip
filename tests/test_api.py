@@ -715,3 +715,15 @@ def test_portfolio_and_markups(service):
     command(pm, "markup_visibility", 409, **change)
     command(pm, "markup_visibility", **{**change, "removed": False, "version": 2})
     assert viewer.get(url).json()[0]["version"] == 3
+    patch = dict(**mark, id=a["id"], version=3, geometry={**ink, "color": "#0033dd"})
+    command(viewer, "markup_edit", 403, **patch)
+    command(reviewer, "markup_edit", 409, **patch)
+    command(
+        pm, "markup_edit", 422, **{**patch, "geometry": {**ink, "points": [[-4, 1]]}}
+    )
+    rid = str(uuid4())
+    b = command(pm, "markup_edit", rid=rid, **patch)
+    assert b["version"] == 4 and b["author_id"] == a["author_id"]
+    assert command(pm, "markup_edit", rid=rid, **patch) == b
+    command(pm, "markup_edit", 409, **patch)
+    assert viewer.get(url).json()[0]["geometry"]["color"] == "#0033dd"

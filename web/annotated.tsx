@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { InkShape, PinShape, type Stroke } from "./Ink";
@@ -38,6 +38,7 @@ export async function annotated(
   marks: Stroke[],
   one: boolean,
   pins: boolean,
+  rotation?: (v: View) => number | undefined,
 ) {
   const original = await PDFDocument.load(source, { updateMetadata: false });
   const result = one ? await PDFDocument.create() : original;
@@ -54,6 +55,11 @@ export async function annotated(
     const pdfPage = one
       ? result.addPage((await result.copyPages(original, [index]))[0])
       : result.getPage(index);
+    const rotate = rotation?.({ ...view, page_id: page.id });
+    if (rotate)
+      pdfPage.setRotation(
+        degrees((pdfPage.getRotation().angle + rotate) % 360),
+      );
     const strokes = marks.filter((x) => x.page_id === page.id);
     const anchors = pins
       ? w.anchors.filter(

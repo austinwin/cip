@@ -8,6 +8,7 @@ import {
   type PageViewport,
 } from "pdfjs-dist";
 import { InkShape, type Ink, type Stroke } from "./Ink";
+import { EditableInk, type Editor } from "./EditableInk";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { capturePoint, captureBox } from "../pdf-anchor.mjs";
 import { type View, type Anchor, type Page, type Point, label } from "./types";
@@ -20,6 +21,7 @@ type Props = {
   tool: string;
   template?: Omit<Ink, "points" | "rotation">;
   strokes: Stroke[];
+  editor: Editor;
   onInk: (m: Ink) => void;
   onMark: (a: Anchor) => void;
   onPick: (a: Anchor) => void;
@@ -75,6 +77,7 @@ export default function Paper({
   tool,
   template,
   strokes,
+  editor,
   onInk,
   onMark,
   onPick,
@@ -332,6 +335,7 @@ export default function Paper({
         }}
         className={selected && !moving ? "pulse" : ""}
         style={{ cursor: movable ? (moving ? "grabbing" : "grab") : "pointer" }}
+        pointerEvents={tool === "edit" ? "none" : undefined}
         data-marker={a.number}
       >
         {i >= 0 && (
@@ -382,6 +386,29 @@ export default function Paper({
       ref={box}
       className="surface"
       style={{ cursor: tool === "pan" ? "grab" : undefined }}
+      onAuxClick={(e) => {
+        if (e.button === 1) e.preventDefault();
+      }}
+      onPointerDownCapture={(e) => {
+        if (!v || e.button !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.currentTarget.style.cursor = "grabbing";
+        start.current = {
+          background: true,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          x: e.currentTarget.scrollLeft,
+          y: e.currentTarget.scrollTop,
+        };
+      }}
+      onLostPointerCapture={(e) => {
+        if (e.target === e.currentTarget) {
+          e.currentTarget.style.cursor = tool === "pan" ? "grab" : "";
+          start.current = null;
+        }
+      }}
       onPointerDown={(e) => {
         if (
           !v ||
@@ -451,8 +478,11 @@ export default function Paper({
             }}
             viewBox={"0 0 " + v.width + " " + v.height}
             onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
+              if (e.button !== 0 || tool === "edit") return;
+              // Capture on the mark for Pan so a double-click still targets that mark.
+              const target =
+                tool === "pan" && (e.target as Element).closest("[data-ink]");
+              (target || e.currentTarget).setPointerCapture(e.pointerId);
               start.current = {
                 path: template
                   ? [
@@ -554,9 +584,13 @@ export default function Paper({
                 transform={"matrix(" + v.transform.join(" ") + ")"}
               >
                 {strokes.map((m) => (
-                  <g key={m.id} data-ink={m.geometry.kind}>
-                    <InkShape mark={m.geometry} />
-                  </g>
+                  <EditableInk
+                    key={m.id}
+                    stroke={m}
+                    v={v}
+                    editor={editor}
+                    tool={tool}
+                  />
                 ))}
                 {template && preview.length > 0 && (
                   <InkShape

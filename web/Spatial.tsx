@@ -13,6 +13,7 @@ const sites = {
   "Demo gate": [-0.004, -0.002],
 };
 function Site({ base, view, marks, mark, pick, internal, data, pm, run, bad }) {
+  const pan = useRef<{ x: number; y: number; center: number[] } | null>(null);
   const [remote, setRemote] = useState<string[]>([]),
     [overlay, show] = useState("");
   const overlays = data.overlays
@@ -97,6 +98,25 @@ function Site({ base, view, marks, mark, pick, internal, data, pm, run, bad }) {
       )}
       <svg
         viewBox="0 0 800 600"
+        onPointerDown={(e) => {
+          if (e.button !== 1) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          pan.current = { x: e.clientX, y: e.clientY, center: xy };
+        }}
+        onPointerMove={(e) => {
+          const start = pan.current;
+          if (!start) return;
+          const factor = e.currentTarget.getScreenCTM()!.a * scale;
+          move([
+            start.center[0] - (e.clientX - start.x) / factor,
+            latitude(project(start.center[1]) + (e.clientY - start.y) / factor),
+          ]);
+        }}
+        onLostPointerCapture={() => (pan.current = null)}
+        onAuxClick={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
         onWheel={(e) => {
           if (!e.deltaY) return;
           const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
@@ -264,6 +284,7 @@ function Model({ base, view, internal, mark, marks, pick }) {
     renderer.setClearColor(0xe6ecf2);
     const controls = new OrbitControls(camera, canvas),
       light = new T.DirectionalLight(0xffffff, 2);
+    controls.mouseButtons.MIDDLE = T.MOUSE.PAN;
     light.position.set(3, 6, 4);
     scene.add(light, new T.HemisphereLight(0xffffff, 0x888888, 2));
     let active = true;

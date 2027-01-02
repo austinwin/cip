@@ -30,11 +30,19 @@ Open **Details** to see project information and a timeline of submissions and mi
 
 ## Arrange the workspace
 
-[Issue register docked on the right](docs/docked.png)
+[Issue register docked on the right](docs/docked.png) · [Floating register](docs/floating.png)
 
-Use **Layout** in Review to show Documents, Issue details, Issue register, Open views or Activity. Drag a pane header or its tab toward a highlighted edge of the drawing area. Release over the left, right, top or bottom target to dock it there. The chevron on a pane offers the same commands. Use **+** on a pane to add another tab or bring a pane over from another edge. The × closes that view and leaves its data intact. The upper-right chevron collapses the Review ribbon. Choose **Tools** to expand it.
+Drag a workspace tab, a file tab, or a panel header or tab into the middle of the window to float it. Move it with the dotted grip and resize from the lower right. Double-click the floating title bar to maximize or restore. Drop near a highlighted edge or choose one of the four dock icons to split horizontally or vertically. **Return to tabs** puts the view back in the main area.
 
-Scroll over a PDF to zoom about the pointer. Drag the sheet or its surrounding canvas in Pan mode to reposition the page. Click the zoom percentage to fit. Each split drawing tracks its own viewport.
+For two monitors, choose **Open in separate window** on the floating title bar and drag the browser window to the other display. You can also drag a tab past the browser edge, use the project tab strip’s **+** menu, the file’s pop-out arrow or the panel’s **New window** action. Allow pop-ups for ReviewDesk if prompted. Keep the original project tab open. Closing a child window brings its contents back as an in-app float.
+
+Layout is saved automatically for this project, account and browser. A reload restores window contents as in-app floats. Use the pop-out arrow to request the previous external position and size again. Browser and OS rules determine the final display, size and position. Save unfinished edits before refreshing or leaving the project.
+
+Use **Layout** in Review to show Documents, Issue details, Issue register, Open views or Activity. Drag a pane header or its tab toward a highlighted edge of the drawing area. Release over the left, right, top or bottom target to dock it there. Drop on another docked panel to group them as tabs. The blue preview shows the destination before you release. Drag over another floating panel to snap alongside it. Hold Alt or Option to ignore panel targets, or press Escape to cancel the drag. The chevron on a pane offers keyboard-accessible placement commands. Use **+** on a pane to add another tab or bring a pane over from another edge. The × closes that view and leaves its data intact. The upper-right chevron collapses the Review ribbon. Choose **Tools** to expand it.
+
+Scroll over a PDF to zoom about the pointer. Drag the sheet or its surrounding canvas in Pan mode to reposition the page. Click the zoom percentage to fit. Each split drawing tracks its own viewport. Hold the middle mouse button and drag to pan, even with another tool selected. This also works in Design, the site map and the 3D viewer.
+
+**Rotate** turns the sheet 90° clockwise. Click **Save** beside the angle in the page footer to remember the rotation for this page in this browser. **Reset** clears that preference. In **Export PDF**, enable **Apply my saved page rotations** to include those orientations in an annotated copy. Original downloads stay unchanged.
 
 Click a numbered PDF marker to open its issue. Project managers and reviewers can drag a pin, box or arrow within the page. Dropping a saved marker records a versioned move. Original anchors, files and links are preserved. Draft markers move within the unsaved draft. Save or clear pending replies and drafts before moving saved markers. Closed or withdrawn issues, whole-sheet comments and verification evidence stay fixed.
 
@@ -46,11 +54,15 @@ On screens at least 840 pixels wide, use **Split tabs** beside **+** to choose a
 
 Drag the divider beside a panel to resize it. Keyboard users can focus a divider and press the arrow keys. Double-click a divider or press Home to reset its size. Use **Layout** to reopen a panel, swap sides, put the issue register above the drawings, or focus on the canvas. **Reset layout** restores the default arrangement for the current screen size. Review and Design remember their own panel settings in this browser, separately for each user and project. On smaller screens the side panels open one at a time.
 
-Use **Duplicate file tab** beside a PDF sheet to keep multiple views of the same document open, or use the plus beside any page in Documents. Each tab has its own position, zoom, rotation and navigation history. Each side of a split has its own tabs. Use the curved arrow to reopen a closed tab. Multiple open PDF views survive a reload within the same browser session. Back/forward history and closed tabs last until the workspace is unloaded.
+Use **Duplicate file tab** beside a PDF sheet to keep multiple views of the same document open, or use the plus beside any page in Documents. Each tab has its own position, zoom, rotation and navigation history. Each side of a split has its own tabs. Use the curved arrow to reopen a closed tab. Open PDF views are remembered in this browser. Back/forward history and closed tabs last until the workspace is unloaded.
 
 ## Mark up a PDF
 
 ![Review markup](docs/markup.png)
+
+[Editing an existing rectangle](docs/editing.png)
+
+Press **V** or click **Select markup** and select an annotation. You can also double-click an annotation while panning or choose **Markup → Edit**. For overlapping marks, choose the pencil in **Marks**. Drag to reposition, drag a handle to adjust size or endpoints, or change text, color, width or symbol in the properties row. Choose **Apply edit**, **Cancel** or **Revert edit**. Use **Delete**, Backspace or the red trash button on the selection to remove it. **Undo** in the properties row or ⌘/Ctrl+Z in Edit restores the removed annotation during this session. Deleting only affects the saved markup layer. It leaves issued comments and source documents intact. In Design select an object and use Delete or Backspace, then save the design. Reviewers can change their own annotations and project managers can edit any. Concurrent updates are version-checked. Save or cancel before switching tools. Use Design to edit the original CAD entities. A placed snapshot keeps its original drawing content.
 
 Open a sheet and choose **Markup**. Project managers and reviewers can draw freehand, highlight, place a text note, drag a callout from its target, add lines, arrows, rectangles, ellipses and revision clouds, and label dimensions. Enter the dimension and units yourself. Dimensions on a PDF are labels and have no scale calibration.
 
@@ -163,6 +175,7 @@ node tests/design.mjs
 node tests/spatial.mjs
 node tests/collaboration.mjs
 node tests/portfolio.mjs
+node tests/floating.mjs
 ```
 
 For native serving use a third fresh database, set `DATABASE_URL` and `REVIEW_DEV=1`, run `python core.py`, then run `uvicorn main:app --port 8517` and `python worker.py` in separate terminals with the same environment.

@@ -377,6 +377,7 @@ export default function Design({
   }
   function down(e: PointerEvent<SVGSVGElement>) {
     if (pending || e.button === 2) return;
+    if (e.button === 1) e.preventDefault();
     const target = e.target as Element;
     const id = target.closest("[data-id]")?.getAttribute("data-id") || "";
     const handle = Number(target.getAttribute("data-end")) as 1 | 2 | undefined;
@@ -449,6 +450,8 @@ export default function Design({
         !active ||
         pending ||
         document.querySelector("dialog[open]") ||
+        (e.target as HTMLElement).isContentEditable ||
+        e.isComposing ||
         e.defaultPrevented
       )
         return;
@@ -494,8 +497,9 @@ export default function Design({
         }
       }
     }
-    window.addEventListener("keydown", shortcuts);
-    return () => window.removeEventListener("keydown", shortcuts);
+    const target = svg.current?.ownerDocument.defaultView || window;
+    target.addEventListener("keydown", shortcuts);
+    return () => target.removeEventListener("keydown", shortcuts);
   });
   function exportFile(content: string, extension: string, mime: string) {
     const a = document.createElement("a");
@@ -749,6 +753,9 @@ export default function Design({
               fontFamily="Inter, Arial, sans-serif"
               aria-label="Drawing canvas"
               data-tool={tool}
+              onAuxClick={(e) => {
+                if (e.button === 1) e.preventDefault();
+              }}
               onPointerDown={down}
               onPointerMove={moving}
               onPointerUp={finish}
@@ -947,8 +954,14 @@ export default function Design({
                       <button title="Duplicate" onClick={duplicate}>
                         <Copy size={16} />
                       </button>
-                      <button title="Delete object" onClick={remove}>
+                      <button
+                        className="deleteMark"
+                        title="Delete object"
+                        aria-label="Delete object"
+                        onClick={remove}
+                      >
                         <Trash2 size={16} />
+                        Delete
                       </button>
                     </div>
                     {["symbol", "text"].includes(selected.kind) && (
@@ -1158,7 +1171,9 @@ export default function Design({
                         const prev = camera;
                         view(bounds());
                         setTimeout(() => {
-                          window.print();
+                          (
+                            svg.current?.ownerDocument.defaultView || window
+                          ).print();
                           view(prev);
                         }, 100);
                       }}

@@ -97,6 +97,51 @@ def update(c, p, actor, role, d):
     if m.kind == "symbol":
         need(m.symbol, "Choose a symbol", 422)
     geometry = m.model_dump(mode="json", exclude_none=True)
+    if m.kind in ("rectangle", "ellipse", "cloud", "cad"):
+        need(all(a != b for a, b in zip(*m.points)), "Drag a larger box", 422)
+    if d["action"] == "markup_edit":
+        # An edit never changes the original author, target page or CAD snapshot.
+        old = one(
+            c,
+            """select geometry,author_id from pdf_markup
+               where project_id=%s and submission_id=%s and file_id=%s and page_id=%s
+               and id=%s and version=%s and not removed and (author_id=%s or %s)
+               for update""",
+            p,
+            s,
+            f,
+            pg,
+            d["id"],
+            d["version"],
+            actor,
+            role == "pm",
+        )
+        need(
+            old, "Markup changed or is no longer editable. Refresh and try again.", 409
+        )
+        before = old["geometry"]
+        need(m.kind == before["kind"], "Markup type cannot change", 422)
+        if m.kind == "cad":
+            for field in ("sheet", "design_id", "design_version"):
+                geometry[field] = before[field]
+        row = one(
+            c,
+            """update pdf_markup set geometry=%s,version=version+1
+               where project_id=%s and id=%s returning id,page_id,author_id,version,geometry""",
+            Jsonb(geometry),
+            p,
+            d["id"],
+        )
+        audit(
+            c,
+            p,
+            actor,
+            "markup_edit",
+            markup=row["id"],
+            page=pg,
+            version=row["version"],
+        )
+        return row
     if m.kind == "cad":
         source = one(
             c,
