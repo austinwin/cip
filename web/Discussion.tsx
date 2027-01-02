@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Reply, LockKeyhole, Send, X } from "lucide-react";
+import { Attach, Evidence } from "./Attachments";
 import { roles } from "./Users";
 import { badge, label } from "./types";
 
@@ -150,6 +151,7 @@ export function Discussion({
                 </small>
                 {parent && <Quote event={parent} />}
                 {e.note && <p>{e.note}</p>}
+                <Evidence event={e} />
                 {e.changes.body && e.action === "edit" && (
                   <p>{e.changes.body}</p>
                 )}
@@ -217,6 +219,7 @@ export function NewComment({
 }) {
   const [scope, set] = useState(drawing ? "design" : page ? "sheet" : "review");
   const [body, write] = useState("");
+  const [files, attach] = useState<File[]>([]);
   return (
     <form
       className="stack"
@@ -227,6 +230,7 @@ export function NewComment({
           ...Object.fromEntries(new FormData(e.currentTarget)),
           scope,
           body,
+          files,
           action: "create",
           submission_id: submission,
           ...(scope === "design"
@@ -279,6 +283,7 @@ export function NewComment({
         required
         autoFocus
       />
+      <Attach files={files} change={attach} disabled={saving} />
       <select name="assigned_to" aria-label="Assign comment">
         <option value="">Unassigned</option>
         {members.map((m) => (

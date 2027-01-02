@@ -1,0 +1,342 @@
+.commentIndex {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  background: #fff;
+}
+.indexTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px;
+  background: #f5f8fb;
+  border-bottom: 1px solid #c4d1de;
+}
+.indexTools > div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 192px;
+}
+.indexTools .find {
+  height: 31px;
+  padding: 0 7px;
+  background: #fff;
+  border: 1px solid #c5d2df;
+  border-radius: 3px;
+}
+.indexTools .find input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  outline: 0;
+  box-shadow: none;
+  border: none;
+}
+.indexTools .find:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.indexTools select {
+  padding: 5px 2px;
+  min-width: 0;
+  flex: 1;
+}
+.indexTools select:first-child {
+  flex: 1.55;
+}
+.indexTools span {
+  flex: 1;
+}
+.indexTools button,
+.attachmentPicker > button {
+  padding: 4px 6px;
+  gap: 4px;
+  color: #145f9e;
+}
+.indexTools small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.indexRows {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.bench .indexRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 5px 6px;
+  border-radius: 0;
+  white-space: normal;
+  text-align: left;
+  font-weight: 450;
+  line-height: 1.42;
+  padding: 10px 11px;
+  align-items: center;
+  border-bottom: 1px solid #dfe6ee;
+}
+.indexRow > div {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: #526c82;
+  font-size: 11px;
+}
+.indexRow strong {
+  color: #155d9e;
+  font-size: 12px;
+}
+.indexRow > div:first-child,
+.indexRow > span {
+  grid-column: 1/-1;
+}
+.indexRow > span {
+  color: #162f45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.indexRow > small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+.indexRow .badge {
+  font-size: 10px;
+  padding: 1px 5px;
+}
+.indexRow[aria-current="true"] {
+  background: #e5f2ff;
+  box-shadow: inset 3px 0 #0673c9;
+}
+.indexRow:hover {
+  background: #eff6fc;
+}
+.indexRow:focus-visible {
+  outline-offset: -2px;
+}
+.indexEmpty {
+  display: grid;
+  text-align: center;
+  margin: 18px 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+@container (min-width:620px) {
+  .bench .indexRow {
+    grid-template-columns: 162px minmax(0, 2fr) minmax(0, 1fr) 70px;
+    padding: 7px 10px;
+  }
+  .indexRow > div:first-child,
+  .indexRow > span {
+    grid-column: auto;
+  }
+  .indexRow > span {
+    -webkit-line-clamp: 2;
+  }
+}
+.logRows th button {
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  padding: 0;
+  gap: 4px;
+  text-align: left;
+  white-space: normal;
+}
+.logRows th[aria-sort] button {
+  color: #1266a7;
+}
+.logRows th button svg {
+  flex: none;
+}
+.logRows th button:hover {
+  color: #004da0;
+}
+.attachmentPicker input[hidden] {
+  display: none;
+}
+.attachmentPicker > button {
+  font-size: 12px;
+}
+.attachmentPicker small[role="alert"] {
+  display: block;
+  color: #a03428;
+}
+.evidenceFile,
+.bench .evidence button.evidenceFile {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  background: #f4f8fc;
+  border: 1px solid #d6e3ef;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: #175780;
+  margin: 4px 0;
+  text-align: left;
+}
+.evidenceFile span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.evidenceFile small,
+.evidenceFile svg {
+  flex: none;
+  font-size: 11px;
+}
+.evidenceFile button {
+  padding: 3px;
+}
+.bench .evidence button.evidenceFile:hover {
+  background: #e5f1ff;
+  border-color: #69a8db;
+}
+.filePreview {
+  width: min(960px, 95vw);
+  height: 90dvh;
+  max-height: 95dvh;
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  box-shadow: 0 18px 60px #071d384d;
+}
+.filePreview[open] {
+  display: flex;
+  flex-direction: column;
+}
+.filePreview::backdrop {
+  background: #10264299;
+}
+.filePreview > .evidenceFile {
+  padding: 9px 14px;
+  margin: 0;
+  background: white;
+  font-weight: 600;
+  gap: 12px;
+}
+.filePreview a {
+  display: flex;
+  padding: 5px;
+  color: #135d97;
+}
+.previewBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #e6edf3;
+  text-align: center;
+  overscroll-behavior: contain;
+}
+.previewBody img,
+.previewBody canvas {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+  object-fit: contain;
+}
+.previewBody img {
+  max-height: 100%;
+}
+.previewBody pre,
+.previewBody table {
+  margin: 0;
+  white-space: pre-wrap;
+  text-align: left;
+  background: white;
+  padding: 16px;
+  color: #102845;
+  overflow-wrap: anywhere;
+}
+.previewBody table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.previewBody td {
+  min-width: 108px;
+  max-width: 300px;
+  border: 1px solid #d6e0ec;
+  padding: 5px;
+}
+.previewPages {
+  position: sticky;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 8px;
+  padding: 5px;
+  background: #f3f7fb;
+  border-bottom: 1px solid #c7d6e3;
+}
+.previewPages select {
+  width: auto;
+  max-width: 100%;
+}
+.sheetsReport {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  background: #f5f8fb;
+  border: 1px solid #d6e3ef;
+  border-radius: 4px;
+  max-height: 210px;
+  overflow: auto;
+}
+.sheetsReport label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.sheetsReport small {
+  display: block;
+  font-weight: 400;
+}
+.sheetsReport label input {
+  margin: 0;
+  padding: 6px;
+}
+.sourceInfo {
+  display: grid;
+  gap: 4px;
+  border-left: 3px solid #27856e;
+  padding: 8px 10px;
+  margin: 10px 0;
+  background: #edf7f4;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.sourceInfo strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #176651;
+}
+.sourceInfo button {
+  justify-self: start;
+  padding: 3px 0;
+}
+.sourceInfo p {
+  white-space: pre-wrap;
+}

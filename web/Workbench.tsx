@@ -31,6 +31,7 @@ import { WindowSlot, FloatActions, type Floats } from "./Floating";
 
 const panes = {
   files: ["Documents", FolderOpen],
+  comments: ["Comments", MessageSquareText],
   details: ["Issue details", MessageSquareText],
   issues: ["Issue register", Table2],
   views: ["Open views", Layers],
@@ -56,6 +57,7 @@ function defaults(small: boolean): Layout {
   return {
     at: {
       files: "left",
+      comments: "left",
       details: "right",
       issues: "bottom",
       views: "left",
@@ -63,7 +65,12 @@ function defaults(small: boolean): Layout {
     },
     open: small
       ? []
-      : ["files", "details", ...(innerHeight >= 720 ? ["issues" as Pane] : [])],
+      : [
+          "comments",
+          "files",
+          "details",
+          ...(innerHeight >= 720 ? ["issues" as Pane] : []),
+        ],
     size: { left: 252, right: 320, bottom: 168, top: 168 },
     collapsed: false,
   };
@@ -71,6 +78,11 @@ function defaults(small: boolean): Layout {
 function restore(key: string, small: boolean) {
   try {
     const v: Layout = JSON.parse(localStorage.getItem(key) || "null");
+    // Upgrade older layouts without moving a pane or changing the active tab.
+    if (v?.at && !v.at.comments) {
+      v.at.comments = v.at.files;
+      if (!small && v.open.includes("files")) v.open.unshift("comments");
+    }
     if (
       v &&
       keys.every((p) => sides.includes(v.at[p])) &&

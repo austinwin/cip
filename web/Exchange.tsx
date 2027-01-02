@@ -17,6 +17,9 @@ export default function Exchange({
   const [mode, tab] = useState("Export log"),
     [pending, busy] = useState(false);
   const returned = mode === "Review returns";
+  const [workbooks, pick] = useState<File[]>([]),
+    [sheets, report] = useState<any[]>([]),
+    [mapping, map] = useState<Record<string, string>>({});
   const [batch, set] = useState(""),
     [file, upload] = useState<File>(),
     [template, format] = useState<File>(),
@@ -53,13 +56,18 @@ export default function Exchange({
   }
   async function send(commit = false) {
     const d = form();
-    d.append("file", file!);
+    if (returned) d.append("file", file!);
+    else {
+      for (const f of workbooks) d.append("files", f);
+      d.append("mapping", JSON.stringify(mapping));
+    }
     d.append("request_id", id);
     d.append("batch", returned ? batch.trim() : "");
     d.append("revision", returned ? rev.trim() : "");
     if (commit) d.append("accepted", JSON.stringify(keys));
     try {
-      const r = await api(root + "/exchange", d);
+      const r = await api(root + (returned ? "/exchange" : "/history"), d);
+      report(r.sheets || []);
       preview(commit ? [] : r.rows);
       check([]);
       request(uid());
@@ -75,10 +83,12 @@ export default function Exchange({
                   : " drafts created.")
           : r.rows.length
             ? ""
-            : "No comments were found in the workbook.",
+            : "No comment rows detected. Check the header cells and preview again.",
       );
       if (commit) {
         upload(undefined);
+        pick([]);
+        map({});
         if (picker.current) picker.current.value = "";
       }
       if (commit) await read();
@@ -87,6 +97,9 @@ export default function Exchange({
     }
   }
   function reset() {
+    report([]);
+    map({});
+    pick([]);
     check([]);
     preview([]);
     say("");
@@ -171,7 +184,7 @@ export default function Exchange({
           <p>
             {returned
               ? "Check the consultant’s responses against the original export. Only reviewed changes in columns L–N will be applied."
-              : "Preview a combined comments log. Selected comments become unlocated drafts on this submission. Original references and responses stay in the history. They do not change decisions or assign people."}
+              : "Choose up to 10 Excel logs. Review each sheet before adding selected comments as internal drafts. References and responses stay in the history. Assignment and decisions are unchanged."}
           </p>
           {returned && (
             <label>
@@ -191,6 +204,7 @@ export default function Exchange({
             Comments workbook
             <input
               key={mode}
+              multiple={!returned}
               ref={picker}
               disabled={pending}
               type="file"
@@ -203,9 +217,49 @@ export default function Exchange({
                 if (returned && id) set(id[1]);
                 upload(f);
                 reset();
+                pick(Array.from(e.target.files || []));
               }}
             />
           </label>
+          {sheets.length > 0 && (
+            <div className="sheetsReport">
+              <strong>Worksheet review</strong>
+              <small>
+                Confirm the comment column for each sheet. Enter its header cell
+                to change it, then preview again. Hidden sheets are included.
+              </small>
+              {sheets.map((s) => (
+                <label key={s.id}>
+                  <div>
+                    <strong>
+                      {s.workbook} · {s.title}
+                      {s.hidden ? " (hidden)" : ""}
+                    </strong>
+                    <small>
+                      {s.warning ||
+                        s.eligible + " eligible · " + s.excluded + " excluded"}
+                    </small>
+                  </div>
+                  <input
+                    aria-label={
+                      "Comment header for " + s.workbook + " " + s.title
+                    }
+                    placeholder={s.cell || "e.g. I10"}
+                    value={mapping[s.id] || ""}
+                    disabled={pending}
+                    onChange={(e) => {
+                      map({ ...mapping, [s.id]: e.target.value });
+                      check([]);
+                      preview([]);
+                      say("");
+                      fail("");
+                      request(uid());
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
           {!rows.length ? (
             <button
               className="primary"
@@ -250,8 +304,10 @@ export default function Exchange({
                       }
                     />
                     <div>
+                      {r.origin && <small>{r.origin}</small>}
                       <strong>
-                        #{r.key || "—"} · {r.area || "General"}
+                        #{(returned ? r.key : r.number) || "—"} ·{" "}
+                        {r.area || "General"}
                       </strong>
                       <small>
                         {[r.reviewer, r.sheet].filter(Boolean).join(" · ")}

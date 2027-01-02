@@ -67,7 +67,7 @@ import {
 } from "./types";
 import Paper from "./Paper";
 import Blueprint from "./Blueprint";
-import { Comments } from "./Comments";
+import { Comments, CommentsPane, initialQuery } from "./Comments";
 import {
   Building2,
   Users,
@@ -86,6 +86,7 @@ import {
 } from "lucide-react";
 
 import "./style.css";
+import { Attach } from "./Attachments";
 import { Discussion, Quote, Editor, NewComment } from "./Discussion";
 import { roles, UsersPanel } from "./Users";
 import { Portfolio, ProjectFields } from "./Portfolio";
@@ -514,6 +515,7 @@ function Desk({ pid, me, head, account, conf }) {
     floats,
   );
   const { left, tree, right, thread, register, table } = layout;
+  const [commentQuery, setCommentQuery] = state(initialQuery);
   const [dialogWindow, owner] = state<Window>();
   function show(name: string) {
     if (name && !dialog)
@@ -542,12 +544,15 @@ function Desk({ pid, me, head, account, conf }) {
   const [draft, edit] = state<any>(() =>
     JSON.parse(sessionStorage.getItem(store) || "null"),
   );
+  const [replyFiles, attachReply] = state<File[]>([]),
+    [draftFiles, attachDraft] = state<File[]>([]);
+  const pendingReply = !!reply || replyFiles.length > 0;
   const [saving, busy] = state(false);
   effect(() => {
     if (location.pathname.split("/")[4] || draft) thread(true);
   }, []);
   const input = useRef<HTMLInputElement>(null);
-  const retry = useRef({ body: "", id: "" });
+  const retry = useRef({ body: "", id: "", files: [] as File[] });
   const read = async () => {
     const data: Workspace = await api(root);
     set(data);
@@ -631,7 +636,7 @@ function Desk({ pid, me, head, account, conf }) {
           location.reload();
           return;
         }
-        if (reply || draft || action !== "reply" || dialog || targetId) {
+        if (pendingReply || draft || action !== "reply" || dialog || targetId) {
           notify(true);
           return;
         }
@@ -649,7 +654,7 @@ function Desk({ pid, me, head, account, conf }) {
       live = false;
       clearInterval(timer);
     };
-  }, [root, w, reply, draft, action, saving, dialog, targetId]);
+  }, [root, w, pendingReply, draft, action, saving, dialog, targetId]);
   const pending = w?.files.some((x) =>
     ["indexing", "quarantine"].includes(x.processing),
   );
@@ -665,14 +670,14 @@ function Desk({ pid, me, head, account, conf }) {
   }, [draft]);
   effect(() => {
     function warn(e: BeforeUnloadEvent) {
-      if (reply || draft || dialog === "New comment") {
+      if (pendingReply || draft || dialog === "New comment") {
         e.preventDefault();
         e.returnValue = true;
       }
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [reply, draft, dialog]);
+  }, [pendingReply, draft, dialog]);
   const clock = w?.sessions.find((x) => x.user_id === me.id && !x.ended_at);
   effect(() => {
     if (!clock) return;
@@ -910,21 +915,33 @@ function Desk({ pid, me, head, account, conf }) {
   const userName = (id) =>
     data.members.find((x) => x.id === id)?.display_name ||
     (id ? "Former member" : "Unassigned");
-  async function run(d: any, ok?: (r: any, w: Workspace) => void) {
+  async function run(
+    { files = [], ...d }: any,
+    ok?: (r: any, w: Workspace) => void,
+  ) {
     if (saving) return;
     busy(true);
     say("Saving…");
     fail("");
     try {
       const body = JSON.stringify(d);
-      if (retry.current.body !== body) retry.current = { body, id: uid() };
-      const r = await api("command", {
-        project_id: pid,
-        ...d,
-        request_id: retry.current.id,
-      });
+      if (
+        retry.current.body !== body ||
+        files.length !== retry.current.files.length ||
+        retry.current.files.some((file, i) => file !== files[i])
+      )
+        retry.current = { body, id: uid(), files };
+      const command = { project_id: pid, ...d, request_id: retry.current.id };
+      const form = new FormData();
+      if (files.length) {
+        form.append("payload", JSON.stringify(command));
+        for (const file of files) form.append("files", file);
+      }
+      const r = files.length
+        ? await api("command/files", form)
+        : await api("command", command);
       const updated = await read();
-      retry.current.body = "";
+      retry.current = { body: "", id: "", files: [] };
       say("Saved");
       show("");
       ok?.(r, updated);
@@ -935,7 +952,7 @@ function Desk({ pid, me, head, account, conf }) {
     }
   }
   function pick(i: string, a?: Anchor, n = side, move = true) {
-    if (reply && i !== item) {
+    if (pendingReply && i !== item) {
       fail("Save or clear your response before switching issues.");
       return;
     }
@@ -979,7 +996,7 @@ function Desk({ pid, me, head, account, conf }) {
     show("Drawing comments");
   }
   function pickDrawing(id: string, a?: Anchor) {
-    if (reply || draft) {
+    if (pendingReply || draft) {
       fail("Finish the open draft or reply in Review first.");
       return;
     }
@@ -992,7 +1009,7 @@ function Desk({ pid, me, head, account, conf }) {
     }
   }
   function newComment(design?: any) {
-    if (reply || draft) {
+    if (pendingReply || draft) {
       fail(
         "Finish the open draft or reply in Review before starting a comment.",
       );
@@ -1003,7 +1020,7 @@ function Desk({ pid, me, head, account, conf }) {
     show("New comment");
   }
   function begin(target?: Issue) {
-    if (reply) {
+    if (pendingReply) {
       fail("Finish your reply first.");
       return;
     }
@@ -1022,7 +1039,7 @@ function Desk({ pid, me, head, account, conf }) {
   }
   function mark(a: Anchor) {
     if (!internal) return;
-    if (reply) {
+    if (pendingReply) {
       fail("Finish your reply before adding a location.");
       return;
     }
@@ -1262,7 +1279,7 @@ function Desk({ pid, me, head, account, conf }) {
               !saving &&
               (!a.id ||
                 (!draft &&
-                  !reply &&
+                  !pendingReply &&
                   data.issues.some(
                     (i) =>
                       i.id === a.issue_id &&
@@ -1439,6 +1456,13 @@ function Desk({ pid, me, head, account, conf }) {
             value={draft.body}
             onChange={(e) => edit({ ...draft, body: e.target.value })}
           />
+          <Attach files={draftFiles} change={attachDraft} disabled={saving} />
+          {draftFiles.length > 0 && (
+            <small>
+              Draft files stay internal. Choose Issue to share them with the
+              assigned consultant.
+            </small>
+          )}
           <input
             placeholder="Discipline"
             value={draft.area}
@@ -1461,6 +1485,7 @@ function Desk({ pid, me, head, account, conf }) {
         <button
           onClick={() => {
             edit(null);
+            attachDraft([]);
             match("");
             use("pan");
           }}
@@ -1474,8 +1499,9 @@ function Desk({ pid, me, head, account, conf }) {
             className={a === "draft" ? "outline" : "primary"}
             disabled={saving || !!prior}
             onClick={() =>
-              run({ ...draft, action: a }, (r, d) => {
+              run({ ...draft, action: a, files: draftFiles }, (r, d) => {
                 edit(null);
+                attachDraft([]);
                 select(r.issue_id);
                 highlight(
                   d.anchors.findLast((x) => x.issue_id === r.issue_id)?.id ||
@@ -1519,6 +1545,33 @@ function Desk({ pid, me, head, account, conf }) {
     );
   const target = messages.find((e) => e.id === targetId);
   const linked = messages[0]?.changes.drawing;
+  const source = messages[0]?.changes.source_row;
+  const referencedPages = () => {
+    if (!current || !source?.Sheets) return [];
+    const ids = new Set(
+      data.files
+        .filter(
+          (f) =>
+            f.submission_id === current.origin_id && f.processing === "ready",
+        )
+        .map((f) => f.id),
+    );
+    const tokens = new Set<string>(
+      source.Sheets.split(/[,;\n]+/)
+        .map((t: string) => t.trim().toUpperCase())
+        .filter(Boolean),
+    );
+    return [...tokens].flatMap((token) => {
+      const matches = data.pages.filter(
+        (pg) =>
+          ids.has(pg.file_id) &&
+          [pg.sheet_no, pg.printed_label].some(
+            (v) => v?.trim().toUpperCase() === token,
+          ),
+      );
+      return matches.length === 1 ? matches : [];
+    });
+  };
   const composer = current && (internal || external) && (
     <Form
       className="composer stack"
@@ -1532,8 +1585,10 @@ function Desk({ pid, me, head, account, conf }) {
             reply_to: target?.id,
             note: reply,
             body: reply,
+            files: replyFiles,
           },
           () => {
+            attachReply([]);
             write("");
             quote("");
             if (["reply", "note"].includes(action))
@@ -1548,6 +1603,7 @@ function Desk({ pid, me, head, account, conf }) {
     >
       <select
         aria-label="Thread action"
+        disabled={saving || replyFiles.length > 0}
         value={action}
         onChange={(e) => {
           quote("");
@@ -1626,32 +1682,40 @@ function Desk({ pid, me, head, account, conf }) {
       )}
       {target && <Quote event={target} cancel={() => quote("")} />}
       {action !== "assign" && (
-        <Editor
-          key={String(current.version) + item + ":" + action + ":" + targetId}
-          placeholder={
-            action === "reply"
-              ? "Write a reply…"
-              : action === "note"
-                ? "Internal only…"
-                : "Text or reason…"
-          }
-          value={reply}
-          change={write}
-        />
+        <>
+          <Editor
+            key={String(current.version) + item + ":" + action + ":" + targetId}
+            placeholder={
+              action === "reply"
+                ? "Write a reply…"
+                : action === "note"
+                  ? "Internal only…"
+                  : "Text or reason…"
+            }
+            value={reply}
+            change={write}
+          />
+          <Attach files={replyFiles} change={attachReply} disabled={saving} />
+          {!!replyFiles.length && (
+            <small>Remove files to change the review action.</small>
+          )}
+        </>
       )}
       <div className="row">
         <small>
           {action === "note" ||
+          action === "edit" ||
           (current.status === "draft" && action !== "issue")
             ? "Internal only"
             : "Shared"}
         </small>
         <span />
-        {(reply || target) && (
+        {(pendingReply || target) && (
           <button
             type="button"
             onClick={() => {
               write("");
+              attachReply([]);
               quote("");
               choose("reply");
             }}
@@ -1704,12 +1768,49 @@ function Desk({ pid, me, head, account, conf }) {
         </div>
         <h3>{current.functional_area || "Review comment"}</h3>
         <small>
-          {messages[0]?.event_version === 1
-            ? messages[0].display_name
-            : userName(current.author_id)}{" "}
-          · {timestamp(current.created_at)}
+          {messages[0]?.changes.source_row?.Reviewer ||
+            (messages[0]?.event_version === 1
+              ? messages[0].display_name
+              : userName(current.author_id))}{" "}
+          · {source ? "Imported " : ""}
+          {timestamp(current.created_at)}
         </small>
         <p className="body">{current.body}</p>
+        {source && (
+          <div className="sourceInfo">
+            <strong>
+              <FileSpreadsheet size={14} />{" "}
+              {source["No."] ? "Original #" + source["No."] : "From Excel"}
+            </strong>
+            <small>
+              {[source.Workbook, source.Worksheet, source.Cell]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+            <div>
+              {[source.Document, source.Sheets].filter(Boolean).join(" · ")}
+            </div>
+            {referencedPages().map((pg) => (
+              <button
+                className="blue"
+                key={pg.id}
+                title="View the indexed sheet without changing linked locations"
+                onClick={() => {
+                  go(fresh(current.origin_id, pg));
+                  if (layout.narrow) thread(false);
+                }}
+              >
+                View {label(pg)} <ArrowUpRight size={14} />
+              </button>
+            ))}
+            {source.Response && (
+              <details>
+                <summary>Original response</summary>
+                <p>{source.Response}</p>
+              </details>
+            )}
+          </div>
+        )}
         {messages[0]?.changes.scope === "review" && (
           <p className="hint">
             Entire review · {sName(findSub(current.origin_id))}
@@ -1799,7 +1900,7 @@ function Desk({ pid, me, head, account, conf }) {
         <hr />
         <Discussion
           events={messages}
-          canReply={internal || external}
+          canReply={(internal || external) && !replyFiles.length && !saving}
           reply={(e) => {
             quote(e.id);
             choose(e.visibility === "internal" ? "note" : "reply");
@@ -2154,7 +2255,7 @@ function Desk({ pid, me, head, account, conf }) {
                     className="primary"
                     aria-label="New issue"
                     title="New issue"
-                    disabled={!!draft || !!reply}
+                    disabled={!!draft || pendingReply}
                     onClick={() => {
                       begin();
                       use("point");
@@ -2539,10 +2640,33 @@ function Desk({ pid, me, head, account, conf }) {
                     </button>
                   </aside>
                 ),
+                comments: (
+                  <CommentsPane
+                    data={data}
+                    userName={userName}
+                    pageId={page?.id}
+                    sid={sid}
+                    item={item}
+                    query={commentQuery}
+                    change={setCommentQuery}
+                    open={(id) =>
+                      draft
+                        ? fail(
+                            "Save or discard your draft before switching issues.",
+                          )
+                        : pick(id)
+                    }
+                    add={internal ? () => newComment() : undefined}
+                    expand={() => showLog(true)}
+                  />
+                ),
                 issues: (
                   <div className="register">
                     <div className="row">
-                      <small>{showIssues.length} issues</small>
+                      <small>
+                        {showIssues.length}{" "}
+                        {showIssues.length === 1 ? "issue" : "issues"}
+                      </small>
                       <span />
                       <select
                         aria-label="Queue"

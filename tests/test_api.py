@@ -727,3 +727,160 @@ def test_portfolio_and_markups(service):
     assert command(pm, "markup_edit", rid=rid, **patch) == b
     command(pm, "markup_edit", 409, **patch)
     assert viewer.get(url).json()[0]["geometry"]["color"] == "#0033dd"
+
+
+def test_history_and_evidence(service):
+    import json
+
+    app, _, _ = service
+
+    def login(name):
+        client = TestClient(app, headers={"X-Review": "1"})
+        assert client.post(
+            "/api/login", json={"name": name, "password": "local-review"}
+        ).is_success
+        return client
+
+    pm, eor, viewer = map(login, ["pm", "eor", "viewer"])
+
+    def cmd(**data):
+        r = pm.post("/api/command", json={"request_id": str(uuid4()), **data})
+        assert r.is_success, r.text
+        return r.json()
+
+    p = cmd(action="project", title="Synthetic evidence")["project_id"]
+    root = "/api/p/" + p
+    for name in ["eor", "viewer"]:
+        cmd(project_id=p, action="member", name=name, role=name)
+    state = pm.get(root).json()
+    sid = state["submissions"][0]["id"]
+    who = next(m["id"] for m in state["members"] if m["role"] == "eor")
+
+    def book(second):
+        wb = openpyxl.Workbook()
+        sh = wb.active
+        sh.title = "Electrical"
+        sh.append(["No.", "Reviewer", "Sheet", "Review comments", "Response"])
+        sh.append([1, "A", "E-01", "Check cable", "Pending"])
+        if second:
+            sh.append([1, "B", "E-02", "Check cable"])
+            sh.append([2, "C", "E-03", "=1+1"])
+            alt = wb.create_sheet("Mechanical")
+            alt.sheet_state = "hidden"
+            alt.append(["Observation"])
+            alt.append(["Check pump"])
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    logs = [
+        ("files", ("first.xlsx", book(True))),
+        ("files", ("other.xlsx", book(False))),
+    ]
+
+    def history(keys=(), mapping=None, rid=None, client=pm):
+        return client.post(
+            root + "/history",
+            files=logs,
+            data={
+                "submission_id": sid,
+                "request_id": rid or str(uuid4()),
+                "accepted": json.dumps(keys),
+                "mapping": json.dumps(mapping or {}),
+            },
+        )
+
+    assert history(client=eor).status_code == 403
+    first = history().json()
+    assert (
+        len(first["sheets"]) == 3
+        and first["sheets"][1]["hidden"]
+        and first["sheets"][1]["warning"]
+    )
+    mapping = {first["sheets"][1]["id"]: "A1"}
+    second = history(mapping=mapping).json()
+    keys = [r["key"] for r in second["rows"] if not r["reason"]]
+    assert len(keys) == 4 and len(second["rows"]) == 5
+    assert not pm.get(root).json()["issues"]
+    rid = str(uuid4())
+    result = history(keys, mapping, rid).json()
+    assert len(result["applied"]) == 4 and history(keys, mapping, rid).json() == result
+    assert history(keys, mapping).status_code == 409
+    assert all(r["reason"] for r in history(mapping=mapping).json()["rows"])
+    state = pm.get(root).json()
+    assert len(state["issues"]) == 4 and all(
+        i["status"] == "draft" for i in state["issues"]
+    )
+    assert any(
+        e["changes"]["source_row"].get("Response") == "Pending" for e in state["events"]
+    )
+    assert not eor.get(root).json()["issues"]
+    d = {
+        "project_id": p,
+        "request_id": str(uuid4()),
+        "action": "create",
+        "submission_id": sid,
+        "assigned_to": who,
+        "body": "Check span",
+        "note": "Review",
+    }
+
+    def attach(payload, parts, client=pm):
+        return client.post(
+            "/api/command/files",
+            data={"payload": json.dumps(payload)},
+            files=[("files", part) for part in parts],
+        )
+
+    png = BytesIO()
+    Image.new("RGB", (5, 5)).save(png, "PNG")
+    files = [("check.png", png.getvalue()), logs[0][1]]
+    assert attach(d, [("unsafe.html", b"<html>")]).status_code == 422
+    assert attach(d, [("wrong.png", b"<html>")]).status_code == 422
+    assert attach(d, [("path/unsafe.txt", b"no")]).status_code == 422
+    assert attach(d, [("empty.txt", b"")]).status_code == 413
+    assert attach(d, files, viewer).status_code == 403
+    saved = attach(d, files)
+    assert saved.is_success, saved.text
+    i = saved.json()["issue_id"]
+    assert attach(d, files).json() == saved.json()
+    assert attach(d, [("new.txt", b"new")]).status_code == 409
+    public = eor.get(root).json()["events"][0]["attachments"]
+
+    def link(file):
+        return root + "/attachments/" + file["id"]
+
+    assert len(public) == 2
+    assert eor.get(link(public[0])).content == png.getvalue()
+    assert TestClient(app).get(link(public[0])).status_code == 401
+    assert (
+        viewer.get(link(public[1]) + "?preview=true").json()["sheets"][0]["cells"][3][3]
+        == ""
+    )
+    private = {
+        "project_id": p,
+        "request_id": str(uuid4()),
+        "action": "note",
+        "issue_id": i,
+        "version": 1,
+        "note": "internal",
+    }
+    assert attach(private, [("secret.txt", b"private")]).is_success
+    note = pm.get(root).json()["events"][-1]
+    url = link(note["attachments"][0])
+    assert pm.get(url).content == b"private"
+    assert eor.get(url).status_code == 403 and "secret.txt" not in eor.get(root).text
+    assert attach({**private, "request_id": str(uuid4())}, files).status_code == 409
+    assert attach(
+        {**private, "action": "reply", "version": 2, "request_id": str(uuid4())},
+        files,
+        eor,
+    ).is_success
+    cmd(
+        action="assign",
+        project_id=p,
+        issue_id=i,
+        version=3,
+        assigned_to=next(m["id"] for m in state["members"] if m["role"] == "pm"),
+    )
+    assert eor.get(link(public[0])).status_code == 403

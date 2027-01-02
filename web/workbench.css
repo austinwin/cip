@@ -88,7 +88,7 @@ body:has(.projectHeader) {
   align-self: end;
   padding-bottom: 3px;
 }
-.projectHeader nav .tabPair[data-visible="true"] button:first-child {
+.projectHeader nav .tabPair[data-visible="true"] button {
   color: #064f8d;
 }
 .projectHeader nav .tabPair[data-visible="false"] small {
@@ -271,7 +271,7 @@ body:has(.projectHeader) {
 .ribbon .fold {
   padding-inline: 4px;
 }
-@container (max-width:1330px) {
+@container (max-width:1410px) {
   .ribbonGroup .named span,
   .ribbon .saved {
     display: none;
@@ -280,7 +280,7 @@ body:has(.projectHeader) {
     padding-inline: 2px 6px;
   }
 }
-@container (max-width:1060px) {
+@container (max-width:1110px) {
   .ribbon button:not(.primary),
   .ribbon .dockMenu summary {
     padding-inline: 4px;

@@ -1,4 +1,5 @@
 import re
+from typing import Annotated
 from uuid import UUID
 
 import psycopg
@@ -7,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 import admin
+import attachments
 import design
 import markup
 import portfolio
@@ -184,7 +186,10 @@ def workspace(p: UUID, c=C, user=User):
             anchor["geometry"]["points"] = moved[str(anchor["id"])]
     events = rows(
         c,
-        """select e.*,a.display_name from review_event e join app_user a on a.id=actor_id where project_id=%s and issue_id=any(%s::uuid[]) and (not %s or visibility='shared') order by recorded_at,event_version""",
+        """select e.*,a.display_name,
+            (select json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.media_type,'bytes',octet_length(f.content)) order by f.position)
+             from review_attachment f where f.project_id=e.project_id and f.event_id=e.id) attachments
+             from review_event e join app_user a on a.id=actor_id where project_id=%s and issue_id=any(%s::uuid[]) and (not %s or visibility='shared') order by recorded_at,event_version""",
         p,
         ii,
         eor,
@@ -406,8 +411,50 @@ def digest_stream(stream):
     return h.hexdigest()
 
 
+@app.post("/api/command/files")
+def with_attachments(
+    files: list[UploadFile], payload: Annotated[str, Form()], c=C, user=User
+):
+    import json
+
+    d = json.loads(payload)
+    need(
+        isinstance(d, dict)
+        and d.get("project_id")
+        and d.get("action")
+        in (
+            "create",
+            "draft",
+            "reply",
+            "note",
+            "respond",
+            "resolve",
+            "verify",
+            "issue",
+            "edit",
+            "reopen",
+            "withdraw",
+            "mylar",
+        ),
+        "Choose a comment or review action",
+        422,
+    )
+    need(role_for(c, d["project_id"], user["id"]) in ("pm", "reviewer", "eor"))
+    return apply_command(d, c, user, attachments.validate(files))
+
+
+@app.get("/api/p/{p}/attachments/{file_id}")
+def attachment(p: UUID, file_id: UUID, preview: bool = False, c=C, user=User):
+    u = user["id"]
+    return attachments.download(c, p, u, role_for(c, p, u), file_id, preview)
+
+
 @app.post("/api/command")
 def command(d: dict, c=C, user=User):
+    return apply_command(d, c, user)
+
+
+def apply_command(d, c, user, parts=None):
     u = user["id"]
     a = d["action"]
     rid = UUID(d["request_id"])
@@ -418,9 +465,11 @@ def command(d: dict, c=C, user=User):
     else:
         need(a in ["project", "demo"] and user["manager"])
         role = "pm"
-    if prior := lock(c, u, rid, d):
+    if prior := lock(c, u, rid, [d, attachments.fingerprint(parts)] if parts else d):
         return prior["result"]
     result = execute(c, p, u, role, a, d, rid, user)
+    if parts:
+        attachments.store(c, p, rid, result, parts)
     return done(c, u, rid, result or {})
 
 
@@ -813,3 +862,54 @@ def get_design(p: UUID, sheet: UUID, c=C, user=User):
 @app.post("/api/p/{p}/designs")
 def save_design(p: UUID, d: design.Sheet, c=C, user=User):
     return design.save(c, p, user["id"], role_for(c, p, user["id"]), d)
+
+
+@app.post("/api/p/{p}/history")
+def import_history(
+    p: UUID,
+    files: list[UploadFile],
+    submission_id: Annotated[UUID, Form()],
+    request_id: Annotated[UUID, Form()],
+    accepted: str = Form("[]"),
+    mapping: str = Form("{}"),
+    c=C,
+    user=User,
+):
+    import json
+
+    from history import history
+
+    u = user["id"]
+    need(role_for(c, p, u) == "pm")
+    need(
+        1 <= len(files) <= 10 and sum(f.size or 0 for f in files) <= 30 << 20,
+        "Choose up to 10 workbooks, 30 MB total",
+        413,
+    )
+    keys = json.loads(accepted)
+    overrides = json.loads(mapping)
+    digests = [digest_stream(f.file) for f in files]
+    need(len(set(digests)) == len(files), "The same workbook was selected twice", 422)
+    if keys:
+        one(c, "select 1 from project where id=%s for update", p)
+        need(role_for(c, p, u) == "pm")
+        if prior := lock(
+            c,
+            u,
+            request_id,
+            [
+                "history",
+                p,
+                submission_id,
+                digests,
+                [f.filename for f in files],
+                overrides,
+                keys,
+            ],
+        ):
+            return prior["result"]
+    package(c, p, submission_id)
+    result = history(
+        c, p, u, submission_id, files, digests, overrides, keys, request_id
+    )
+    return done(c, u, request_id, result) if keys else result

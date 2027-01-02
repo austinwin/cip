@@ -33,7 +33,7 @@ try {
     buffer: await readFile(await download.path()),
   };
   await click("Review returns");
-  await page.locator("input[type=file]").setInputFiles(workbook);
+  await page.locator("input[type=file]:visible").setInputFiles(workbook);
   assert.ok(
     workbook.name.includes(
       await page.getByPlaceholder("Batch UUID").inputValue(),
@@ -43,7 +43,7 @@ try {
   await page.locator(".preview").waitFor();
   assert.equal(await page.locator(".preview input:enabled").count(), 0);
   await click("Import history");
-  await page.locator("input[type=file]").setInputFiles(workbook);
+  await page.locator("input[type=file]:visible").setInputFiles(workbook);
   await click("Preview rows");
   await page.locator(".preview input:enabled").first().check();
   await click("Create drafts (1)");
