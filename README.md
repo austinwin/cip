@@ -1,6 +1,6 @@
 # ReviewDesk
 
-Review combined drawing sets, manuals and reports in a shared project register. Each marker cites its original submission, immutable file and physical page. The example project uses invented equipment, drawings and coordinates.
+Review combined  drawing sets, manuals and reports in a shared project register. Each marker cites its original submission, immutable file and physical page. The example project uses invented equipment, drawings and coordinates.
 
 ![Drawing review](docs/workspace.png)
 
